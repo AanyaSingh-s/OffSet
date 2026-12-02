@@ -3,6 +3,7 @@ package com.demo.upimesh.model;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * OfflineWallet entity tracking offline balance and limits for an authenticated user.
@@ -32,6 +33,9 @@ public class OfflineWallet {
     private BigDecimal dailyUsed;
 
     @Column(nullable = false)
+    private LocalDate dailyUsageDate;
+
+    @Column(nullable = false)
     private Long walletVersion;
 
     @Column(nullable = false)
@@ -45,6 +49,7 @@ public class OfflineWallet {
         this.transactionLimit = transactionLimit != null ? transactionLimit : new BigDecimal("2000.00");
         this.dailyLimit = dailyLimit != null ? dailyLimit : new BigDecimal("10000.00");
         this.dailyUsed = BigDecimal.ZERO.setScale(2);
+        this.dailyUsageDate = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
         this.walletVersion = 1L;
         this.updatedAt = Instant.now();
     }
@@ -66,6 +71,8 @@ public class OfflineWallet {
 
     public BigDecimal getDailyUsed() { return dailyUsed; }
     public void setDailyUsed(BigDecimal dailyUsed) { this.dailyUsed = dailyUsed; }
+    public LocalDate getDailyUsageDate() { return dailyUsageDate; }
+    public void setDailyUsageDate(LocalDate dailyUsageDate) { this.dailyUsageDate = dailyUsageDate; }
 
     public Long getWalletVersion() { return walletVersion; }
     public void setWalletVersion(Long walletVersion) { this.walletVersion = walletVersion; }

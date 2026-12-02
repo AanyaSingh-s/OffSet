@@ -28,6 +28,7 @@ public class ApiController {
     @Autowired private MeshSimulatorService mesh;
     @Autowired private BridgeIngestionService bridge;
     @Autowired private AccountRepository accountRepo;
+    @Autowired private UserRepository userRepository;
     @Autowired private TransactionRepository txRepo;
     @Autowired private IdempotencyService idempotency;
 
@@ -49,7 +50,12 @@ public class ApiController {
      * and inject it into the mesh at the given device.
      */
     @PostMapping("/demo/send")
-    public ResponseEntity<?> demoSend(@RequestBody DemoSendRequest req) throws Exception {
+    public ResponseEntity<?> demoSend(@RequestBody DemoSendRequest req, java.security.Principal principal) throws Exception {
+        if (principal == null) return ResponseEntity.status(401).build();
+        String ownVpa = userRepoVpa(principal.getName());
+        if (req.senderVpa == null || !ownVpa.equalsIgnoreCase(req.senderVpa.trim())) {
+            return ResponseEntity.status(403).body(Map.of("error", "Demo sender must match the authenticated user"));
+        }
         MeshPacket packet = demo.createPacket(
                 req.senderVpa, req.receiverVpa, req.amount, req.pin,
                 req.ttl == null ? 5 : req.ttl);
@@ -156,21 +162,30 @@ public class ApiController {
     public ResponseEntity<?> ingest(
             @RequestBody MeshPacket packet,
             @RequestHeader(value = "X-Bridge-Node-Id", defaultValue = "unknown") String bridgeNodeId,
-            @RequestHeader(value = "X-Hop-Count", defaultValue = "0") int hopCount) {
+            @RequestHeader(value = "X-Hop-Count", defaultValue = "0") int hopCount,
+            java.security.Principal principal) {
 
-        BridgeIngestionService.IngestResult r = bridge.ingest(packet, bridgeNodeId, hopCount);
+        if (principal == null) return ResponseEntity.status(401).build();
+        BridgeIngestionService.IngestResult r = bridge.ingest(packet, bridgeNodeId, hopCount, userRepoVpa(principal.getName()));
         return ResponseEntity.ok(r);
     }
 
     // ------------------------------------------------------------- accounts
 
     @GetMapping("/accounts")
-    public List<Account> listAccounts() {
-        return accountRepo.findAll();
+    public ResponseEntity<?> listAccounts(java.security.Principal principal) {
+        if (principal == null) return ResponseEntity.status(401).build();
+        return ResponseEntity.ok(accountRepo.findById(userRepoVpa(principal.getName())).stream().toList());
     }
 
     @GetMapping("/transactions")
-    public List<Transaction> listTransactions() {
-        return txRepo.findTop20ByOrderByIdDesc();
+    public ResponseEntity<?> listTransactions(java.security.Principal principal) {
+        if (principal == null) return ResponseEntity.status(401).build();
+        String vpa = userRepoVpa(principal.getName());
+        return ResponseEntity.ok(txRepo.findBySenderOrReceiver(vpa, principal.getName()));
+    }
+
+    private String userRepoVpa(String username) {
+        return userRepository.findByUsername(username).map(User::getVpa).orElse(username);
     }
 }

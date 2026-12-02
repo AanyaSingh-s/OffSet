@@ -22,6 +22,9 @@ public class Transaction {
     @Column(nullable = false, unique = true, length = 64)
     private String packetHash; // SHA-256 hex of the encrypted packet
 
+    @Column(unique = true, length = 128)
+    private String nonce;
+
     @Column(nullable = false)
     private String senderVpa;
 
@@ -47,7 +50,12 @@ public class Transaction {
     @Column(nullable = false)
     private Status status;
 
-    public enum Status { SETTLED, REJECTED }
+    @Column(precision = 10, scale = 8)
+    private BigDecimal riskScore;
+    private String riskLevel;
+    private String mlDecision;
+
+    public enum Status { SETTLED, FLAGGED, REJECTED }
 
     public Transaction() {}
 
@@ -56,6 +64,8 @@ public class Transaction {
 
     public String getPacketHash() { return packetHash; }
     public void setPacketHash(String packetHash) { this.packetHash = packetHash; }
+    public String getNonce() { return nonce; }
+    public void setNonce(String nonce) { this.nonce = nonce; }
 
     public String getSenderVpa() { return senderVpa; }
     public void setSenderVpa(String senderVpa) { this.senderVpa = senderVpa; }
@@ -80,4 +90,10 @@ public class Transaction {
 
     public Status getStatus() { return status; }
     public void setStatus(Status status) { this.status = status; }
+    public BigDecimal getRiskScore() { return riskScore; }
+    public void setRiskScore(BigDecimal riskScore) { this.riskScore = riskScore; }
+    public String getRiskLevel() { return riskLevel; }
+    public void setRiskLevel(String riskLevel) { this.riskLevel = riskLevel; }
+    public String getMlDecision() { return mlDecision; }
+    public void setMlDecision(String mlDecision) { this.mlDecision = mlDecision; }
 }

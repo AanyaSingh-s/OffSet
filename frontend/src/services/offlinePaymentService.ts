@@ -11,6 +11,7 @@ import {
   OffSetTransaction,
   LocalWallet,
 } from './indexedDb';
+import { apiRequest } from './api';
 
 export interface PaymentExecutionResult {
   success: boolean;
@@ -163,30 +164,60 @@ export const OfflinePaymentService = {
         updatedWallet,
       };
     } else {
-      // ONLINE: Use existing online payment API
-      const senderVpa = user.vpa || `${user.username}@offset`;
-      const response = await fetch('/api/demo/send', {
+      // ONLINE: Process transaction through backend settlement API
+      const senderVpa = user.vpa || `${user.username}@demo`;
+      const cleanRecipient = recipientVpa.trim();
+      const transactionId = `tx_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      const nonce = `nonce_${Math.random().toString(36).substring(2, 12)}`;
+      const createdAt = new Date().toISOString();
+
+      const res = await apiRequest<{
+        status: string;
+        transactionId: string;
+        message: string;
+      }>('/api/sync/transaction', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          senderVpa,
-          receiverVpa: recipientVpa,
+          transactionId,
+          sender: senderVpa,
+          receiver: cleanRecipient,
           amount,
-          pin: pin || '1234',
-          ttl: 5,
+          nonce,
+          createdAt,
         }),
       });
 
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.message || 'Online payment failed');
+      if (res.status === 'FAILED') {
+        throw new Error(res.message || 'Payment rejected by bank backend');
       }
 
-      const data = await response.json();
+      // Deduct sender local wallet in offsetDB
+      let updatedWallet: LocalWallet | undefined;
+      try {
+        updatedWallet = await deductWalletBalance(user.username, amount);
+      } catch {
+        // non-fatal if offline wallet wasn't cached yet
+      }
+
+      const txRecord: OffSetTransaction = {
+        transactionId,
+        sender: senderVpa,
+        receiver: cleanRecipient,
+        amount,
+        nonce,
+        createdAt,
+        status: res.status === 'FRAUD_FLAGGED' ? 'FRAUD_FLAGGED' : 'SUCCESS',
+        syncAttempts: 1,
+        lastSyncAttempt: new Date().toISOString(),
+      };
+      await saveTransaction(txRecord);
+
       return {
         success: true,
         isOffline: false,
-        onlineResponse: data,
+        transaction: txRecord,
+        updatedWallet,
+        onlineResponse: res,
       };
     }
   },

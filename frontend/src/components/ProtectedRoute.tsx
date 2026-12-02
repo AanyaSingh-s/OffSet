@@ -16,9 +16,10 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
         justifyContent: 'center',
         height: '100vh',
         gap: '12px',
-        color: '#7789c0'
+        backgroundColor: 'var(--bg-page)',
+        color: 'var(--text-secondary)'
       }}>
-        <Loader2 className="spinner" size={36} color="#6366f1" />
+        <Loader2 className="spinner" size={28} color="var(--primary)" />
         <span style={{ fontSize: '14px', fontWeight: 500 }}>Loading OffSet...</span>
       </div>
     );

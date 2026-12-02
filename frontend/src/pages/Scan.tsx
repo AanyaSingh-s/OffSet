@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
@@ -7,36 +7,27 @@ import { ParsedQrData } from '../services/qrParser';
 import { getWallet, saveWallet, LocalWallet, OffSetTransaction } from '../services/indexedDb';
 import { OfflinePaymentService, PaymentExecutionResult } from '../services/offlinePaymentService';
 import { WalletService } from '../services/api';
-import { 
-  CheckCircle2, 
-  AlertCircle, 
-  Loader2, 
-  ArrowLeft, 
-  WifiOff, 
-  Wifi, 
-  Clock, 
-  ArrowRight,
-  UserCheck,
-  ShieldCheck
-} from 'lucide-react';
+import { CheckCircle2, AlertCircle, Loader2, ArrowLeft, Clock } from 'lucide-react';
+
+type FlowStep = 'recipient' | 'details' | 'review' | 'receipt';
 
 export const Scan: React.FC = () => {
   const { user } = useAuth();
-  const { isOnline } = useNetwork();
+  const { isOnline, toggleSimulatedOffline } = useNetwork();
   const navigate = useNavigate();
 
-  // Payment flow steps: 'scan' | 'confirm' | 'receipt'
-  const [step, setStep] = useState<'scan' | 'confirm' | 'receipt'>('scan');
+  const [step, setStep] = useState<FlowStep>('recipient');
   const [recipient, setRecipient] = useState<ParsedQrData | null>(null);
-  const [amount, setAmount] = useState<string>('500');
-  const [pin, setPin] = useState<string>('1234');
-  
+  const [amount, setAmount] = useState<string>('500.00');
+  const [note, setNote] = useState<string>('');
+  const [pinDigits, setPinDigits] = useState<string[]>(['1', '2', '3', '4', '', '']);
+  const pinInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+
   const [localWallet, setLocalWallet] = useState<LocalWallet | null>(null);
   const [processing, setProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [paymentResult, setPaymentResult] = useState<PaymentExecutionResult | null>(null);
 
-  // Sync / load local wallet cache from offsetDB or backend
   const loadWallet = async () => {
     if (!user?.username) return;
     try {
@@ -49,6 +40,7 @@ export const Scan: React.FC = () => {
             transactionLimit: Number(remoteWallet.transactionLimit),
             dailyLimit: Number(remoteWallet.dailyLimit),
             dailyUsed: Number(remoteWallet.dailyUsed || 0),
+            dailyUsageDate: remoteWallet.dailyUsageDate,
             walletVersion: Number(remoteWallet.walletVersion),
             lastUpdatedAt: new Date().toISOString(),
           };
@@ -60,24 +52,8 @@ export const Scan: React.FC = () => {
         }
       }
 
-      // If offline or remote fetch failed, read directly from offsetDB
       const local = await getWallet(user.username);
-      if (local) {
-        setLocalWallet(local);
-      } else {
-        // Initialize default local wallet if not yet present
-        const initial: LocalWallet = {
-          owner: user.username,
-          balance: 1000.0,
-          transactionLimit: 2000.0,
-          dailyLimit: 10000.0,
-          dailyUsed: 0.0,
-          walletVersion: 1,
-          lastUpdatedAt: new Date().toISOString(),
-        };
-        await saveWallet(initial);
-        setLocalWallet(initial);
-      }
+      setLocalWallet(local || null);
     } catch (err) {
       console.error('Error loading wallet from offsetDB:', err);
     }
@@ -90,16 +66,50 @@ export const Scan: React.FC = () => {
   const handleScanSuccess = (data: ParsedQrData) => {
     setRecipient(data);
     if (data.amount) {
-      setAmount(data.amount.toString());
+      setAmount(data.amount.toFixed(2));
+    }
+    if (data.note) {
+      setNote(data.note);
     }
     setErrorMsg(null);
-    setStep('confirm');
+    setStep('details');
   };
 
-  const handleConfirmPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!recipient || !user?.username) return;
+  const handlePinChange = (index: number, value: string) => {
+    const clean = value.replace(/\D/g, '').slice(-1);
+    const updated = [...pinDigits];
+    updated[index] = clean;
+    setPinDigits(updated);
+    if (clean && index < 5) {
+      pinInputRefs.current[index + 1]?.focus();
+    }
+  };
 
+  const handlePinKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !pinDigits[index] && index > 0) {
+      pinInputRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const resolvedPin = pinDigits.join('');
+
+  const handleReviewSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const amt = parseFloat(amount);
+    if (isNaN(amt) || amt <= 0) {
+      setErrorMsg('Enter a valid payment amount greater than zero.');
+      return;
+    }
+    if (resolvedPin.length < 4) {
+      setErrorMsg('Enter at least a 4-digit UPI PIN.');
+      return;
+    }
+    setStep('review');
+  };
+
+  const handleConfirmPayment = async () => {
+    if (!recipient || !user?.username) return;
     const amt = parseFloat(amount);
     if (isNaN(amt) || amt <= 0) {
       setErrorMsg('Please enter a valid amount greater than zero.');
@@ -115,7 +125,7 @@ export const Scan: React.FC = () => {
         recipientVpa: recipient.vpa,
         recipientName: recipient.name,
         amount: amt,
-        pin,
+        pin: resolvedPin || '1234',
         isOnline,
       });
 
@@ -131,291 +141,468 @@ export const Scan: React.FC = () => {
     }
   };
 
+  const stepIndex = step === 'recipient' ? 1 : step === 'details' ? 2 : step === 'review' ? 3 : 4;
+  const stepTitle =
+    step === 'recipient'
+      ? 'Select recipient'
+      : step === 'details'
+        ? 'Payment details'
+        : step === 'review'
+          ? 'Review payment'
+          : 'Confirmation';
+
   const tx: OffSetTransaction | undefined = paymentResult?.transaction;
+  const availableBal = localWallet?.balance != null ? Number(localWallet.balance) : 0;
+  const maxPerTx = localWallet?.transactionLimit != null ? Number(localWallet.transactionLimit) : 2000;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {step !== 'scan' && (
-            <button
-              onClick={() => { setErrorMsg(null); setStep('scan'); }}
-              style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '4px' }}
-            >
-              <ArrowLeft size={20} />
-            </button>
-          )}
-          <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
-            {step === 'scan' && 'Scan & Pay'}
-            {step === 'confirm' && 'Confirm Payment'}
-            {step === 'receipt' && 'Payment Receipt'}
-          </h2>
+    <div style={{ maxWidth: '520px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {/* Top Sub-Header & Step Progress */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {step !== 'recipient' && step !== 'receipt' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setStep(step === 'review' ? 'details' : 'recipient');
+                }}
+                className="btn btn-secondary btn-sm"
+                style={{ width: '32px', padding: 0 }}
+                aria-label="Go back"
+              >
+                <ArrowLeft size={15} />
+              </button>
+            )}
+            <h2 className="page-title" style={{ fontSize: '20px' }}>Send Money</h2>
+          </div>
+
+          <span className={`status-label ${isOnline ? 'status-success' : 'status-warning'}`}>
+            <span className="status-dot" style={{ backgroundColor: isOnline ? 'var(--success)' : 'var(--warning)' }} />
+            <span>{isOnline ? 'Online' : 'Offline'}</span>
+          </span>
         </div>
 
-        {/* Network Mode Pill */}
-        <div className={`badge ${isOnline ? 'badge-success' : 'badge-warning'}`}>
-          {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
-          <span>{isOnline ? 'ONLINE' : 'OFFLINE (MESH)'}</span>
+        {/* 4-Segment Progress Bar */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+          {[1, 2, 3, 4].map((idx) => (
+            <div
+              key={idx}
+              style={{
+                height: '3px',
+                borderRadius: '2px',
+                backgroundColor: idx <= stepIndex ? 'var(--primary)' : 'var(--border)'
+              }}
+            />
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>{stepTitle}</span>
+          <span className="text-secondary">Step {stepIndex} of 4</span>
         </div>
       </div>
 
-      {/* Step 1: Scanner */}
-      {step === 'scan' && (
+      {/* Step 1: Select Recipient */}
+      {step === 'recipient' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <QRScanner onScanSuccess={handleScanSuccess} />
+          <div className="card">
+            <QRScanner onScanSuccess={handleScanSuccess} />
+          </div>
 
-          {/* Local Balance Card info */}
-          <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px' }}>
+          <div className="card-compact" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>offsetDB Offline Balance</div>
-              <div style={{ fontSize: '18px', fontWeight: 800 }}>
-                ₹{localWallet?.balance != null ? Number(localWallet.balance).toFixed(2) : '0.00'}
+              <div className="text-secondary">Available offline balance</div>
+              <div className="tabular-nums" style={{ fontSize: '18px', fontWeight: 600 }}>
+                ₹{availableBal.toFixed(2)}
               </div>
             </div>
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Per-Tx Limit</div>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: '#818cf8' }}>
-                ₹{localWallet?.transactionLimit != null ? Number(localWallet.transactionLimit).toFixed(0) : '2,000'}
+              <div className="text-secondary">Per-payment limit</div>
+              <div className="tabular-nums" style={{ fontSize: '14px', fontWeight: 600 }}>
+                ₹{maxPerTx.toFixed(2)}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Step 2: Payment Confirmation */}
-      {step === 'confirm' && recipient && (
-        <form onSubmit={handleConfirmPayment} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Recipient Details Card */}
-          <div className="card" style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+      {/* Step 2: Payment Details (Matches Light Theme Reference) */}
+      {step === 'details' && recipient && (
+        <form onSubmit={handleReviewSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Recipient Summary Card */}
+          <div className="card-compact" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{
-              width: '44px',
-              height: '44px',
+              width: '38px',
+              height: '38px',
               borderRadius: '50%',
-              background: 'var(--primary-gradient)',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '18px',
-              color: '#fff'
+              fontSize: '14px',
+              fontWeight: 600,
+              color: 'var(--text-primary)',
+              flexShrink: 0
             }}>
-              {recipient.name ? recipient.name.charAt(0).toUpperCase() : 'R'}
+              {(recipient.name || recipient.vpa).charAt(0).toUpperCase()}
             </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: '16px', fontWeight: 700 }}>
-                {recipient.name || recipient.vpa}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                {recipient.name || recipient.vpa.split('@')[0]}
               </div>
-              <div style={{ fontSize: '13px', color: '#818cf8', fontWeight: 600 }}>
-                {recipient.vpa}
-              </div>
+              <div className="text-secondary">{recipient.vpa}</div>
             </div>
-            <UserCheck size={18} color="#10b981" />
+            <button
+              type="button"
+              onClick={() => { setErrorMsg(null); setStep('recipient'); }}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--primary)',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              Change
+            </button>
           </div>
 
           {errorMsg && (
-            <div style={{
-              background: 'rgba(239, 68, 68, 0.12)',
-              border: '1px solid rgba(239, 68, 68, 0.35)',
-              borderRadius: '12px',
-              padding: '10px 14px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              color: '#fca5a5',
-              fontSize: '13px'
-            }}>
-              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+            <div className="alert-banner alert-error">
+              <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          {/* Amount input */}
-          <div className="card">
-            <div className="input-group" style={{ marginBottom: '12px' }}>
-              <label className="input-label" htmlFor="pay-amount">Amount (₹)</label>
+          {/* Amount Input */}
+          <div className="input-group">
+            <label className="input-label" htmlFor="pay-amount">Amount</label>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <span style={{
+                position: 'absolute',
+                left: '14px',
+                fontSize: '18px',
+                fontWeight: 500,
+                color: 'var(--text-secondary)'
+              }}>
+                ₹
+              </span>
               <input
                 id="pay-amount"
                 type="number"
-                step="1"
+                step="0.01"
                 min="1"
-                max={localWallet?.transactionLimit || 2000}
-                className="input-field"
-                style={{ fontSize: '26px', fontWeight: 800, textAlign: 'center', height: '56px' }}
+                max={maxPerTx}
+                className="input-field tabular-nums"
+                style={{
+                  paddingLeft: '34px',
+                  height: '48px',
+                  fontSize: '20px',
+                  fontWeight: 600
+                }}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="500"
+                placeholder="500.00"
                 disabled={processing}
               />
             </div>
-
-            {/* Quick Amount Chips */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-              {['100', '250', '500', '1000'].map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ flex: 1, minHeight: '34px', padding: '4px', fontSize: '12px' }}
-                  onClick={() => setAmount(amt)}
-                >
-                  ₹{amt}
-                </button>
-              ))}
-            </div>
-
-            {/* PIN input */}
-            <div className="input-group" style={{ marginBottom: '4px' }}>
-              <label className="input-label" htmlFor="pay-pin">UPI PIN</label>
-              <input
-                id="pay-pin"
-                type="password"
-                maxLength={6}
-                className="input-field"
-                style={{ textAlign: 'center', letterSpacing: '6px', fontSize: '20px' }}
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
-                placeholder="••••"
-                disabled={processing}
-              />
+            <div className="text-secondary tabular-nums">
+              Available ₹{availableBal.toFixed(2)}. Maximum ₹{maxPerTx.toFixed(2)} per payment.
             </div>
           </div>
 
-          {/* Offline/Online Route Notice */}
-          <div style={{
-            background: isOnline ? 'rgba(16, 185, 129, 0.08)' : 'rgba(245, 158, 11, 0.08)',
-            border: `1px solid ${isOnline ? 'rgba(16, 185, 129, 0.25)' : 'rgba(245, 158, 11, 0.25)'}`,
-            borderRadius: '14px',
-            padding: '12px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            fontSize: '12px',
-            color: isOnline ? '#34d399' : '#fbbf24'
-          }}>
-            {isOnline ? <Wifi size={18} /> : <WifiOff size={18} />}
-            <div>
-              <strong>{isOnline ? 'Online Server Settlement' : 'Offline Mode Active'}</strong>
-              <div style={{ color: 'var(--text-muted)', marginTop: '2px' }}>
-                {isOnline 
-                  ? 'Connected to Spring Boot backend. Settles directly.'
-                  : 'Zero connectivity. Payment is validated locally, balance is deducted in offsetDB, and transaction is stored in PENDING_SYNC.'}
+          {/* Payment Method Selector */}
+          <div className="input-group">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="input-label">Payment method</span>
+              <button
+                type="button"
+                onClick={toggleSimulatedOffline}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--primary)',
+                  fontSize: '12px',
+                  fontWeight: 500,
+                  cursor: 'pointer'
+                }}
+              >
+                {isOnline ? 'Switch to Offline mode' : 'Restore Online mode'}
+              </button>
+            </div>
+
+            <div style={{
+              border: '1px solid var(--border)',
+              borderRadius: '8px',
+              backgroundColor: 'var(--bg-card)',
+              overflow: 'hidden'
+            }}>
+              {/* Option 1: Offline wallet */}
+              <div style={{
+                padding: '12px 14px',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '10px',
+                borderBottom: '1px solid var(--border)',
+                backgroundColor: !isOnline ? 'var(--primary-tint)' : 'transparent',
+                opacity: !isOnline ? 1 : 0.65
+              }}>
+                <span style={{
+                  width: '16px',
+                  height: '16px',
+                  borderRadius: '50%',
+                  border: !isOnline ? '5px solid var(--primary)' : '1.5px solid var(--border-strong)',
+                  marginTop: '2px',
+                  flexShrink: 0,
+                  backgroundColor: 'var(--bg-card)'
+                }} />
+                <div>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    Offline wallet
+                  </div>
+                  <div className="text-secondary">
+                    Recorded on this device, settled at next sync
+                  </div>
+                </div>
+              </div>
+
+              {/* Option 2: Online settlement */}
+              <div style={{
+                padding: '12px 14px',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '10px',
+                backgroundColor: isOnline ? 'var(--primary-tint)' : 'transparent',
+                opacity: isOnline ? 1 : 0.6
+              }}>
+                <span style={{
+                  width: '16px',
+                  height: '16px',
+                  borderRadius: '50%',
+                  border: isOnline ? '5px solid var(--primary)' : '1.5px solid var(--border-strong)',
+                  marginTop: '2px',
+                  flexShrink: 0,
+                  backgroundColor: 'var(--bg-card)'
+                }} />
+                <div>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    Online settlement
+                  </div>
+                  <div className="text-secondary">
+                    {isOnline ? 'Immediate settlement via Spring Boot ledger' : 'Internet connection required'}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          <button
-            type="submit"
-            className="btn btn-primary"
-            style={{ width: '100%', minHeight: '52px', fontSize: '16px' }}
-            disabled={processing}
-          >
-            {processing ? (
-              <>
-                <Loader2 className="spinner" size={20} />
-                <span>Validating & Recording...</span>
-              </>
-            ) : (
-              <>
-                <span>Pay ₹{amount || '0'}</span>
-                <ArrowRight size={18} />
-              </>
-            )}
+          {/* Note (optional) */}
+          <div className="input-group">
+            <label className="input-label" htmlFor="pay-note">
+              Note <span className="text-secondary">(optional)</span>
+            </label>
+            <input
+              id="pay-note"
+              type="text"
+              className="input-field"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="e.g. Lunch split, 30 Nov"
+              disabled={processing}
+            />
+          </div>
+
+          {/* Segmented UPI PIN */}
+          <div className="input-group">
+            <label className="input-label">UPI PIN</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '8px' }}>
+              {pinDigits.map((digit, idx) => (
+                <input
+                  key={idx}
+                  ref={(el) => { pinInputRefs.current[idx] = el; }}
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={1}
+                  value={digit}
+                  onChange={(e) => handlePinChange(idx, e.target.value)}
+                  onKeyDown={(e) => handlePinKeyDown(idx, e)}
+                  aria-label={`PIN digit ${idx + 1}`}
+                  className="input-field"
+                  style={{
+                    textAlign: 'center',
+                    fontSize: '18px',
+                    fontWeight: 600,
+                    padding: 0,
+                    height: '44px'
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <button type="submit" className="btn btn-primary btn-lg" style={{ width: '100%' }}>
+            Review payment
           </button>
         </form>
       )}
 
-      {/* Step 3: Exact Day 6 Receipt Display */}
-      {step === 'receipt' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="card" style={{ textAlign: 'center', padding: '28px 20px' }}>
-            <div style={{
-              width: '64px',
-              height: '64px',
-              borderRadius: '50%',
-              background: paymentResult?.isOffline ? 'rgba(245, 158, 11, 0.2)' : 'rgba(16, 185, 129, 0.2)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: '16px'
-            }}>
-              {paymentResult?.isOffline ? (
-                <Clock size={34} color="#f59e0b" />
-              ) : (
-                <CheckCircle2 size={34} color="#10b981" />
-              )}
-            </div>
-
-            {/* Exact Required Display */}
-            <h3 style={{ fontSize: '22px', fontWeight: 800, marginBottom: '6px' }}>
-              {paymentResult?.isOffline ? 'Payment Recorded' : 'Online Payment Sent'}
-            </h3>
-
-            <div style={{ fontSize: '36px', fontWeight: 800, margin: '8px 0' }}>
+      {/* Step 3: Review Payment */}
+      {step === 'review' && recipient && (
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div>
+            <div className="text-secondary">Transfer amount</div>
+            <div className="amount-display" style={{ marginTop: '4px' }}>
               ₹{parseFloat(amount).toFixed(2)}
             </div>
+          </div>
 
-            <div style={{ fontSize: '15px', color: 'var(--text-secondary)', marginBottom: '14px' }}>
-              To: <strong style={{ color: '#fff' }}>{recipient?.name || recipient?.vpa || 'Bob'}</strong>
+          {errorMsg && (
+            <div className="alert-banner alert-error">
+              <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
+              <span>{errorMsg}</span>
             </div>
+          )}
 
-            <div style={{ marginBottom: '16px' }}>
-              <span className={`badge ${paymentResult?.isOffline ? 'badge-warning' : 'badge-success'}`} style={{ fontSize: '12px', padding: '4px 12px' }}>
-                {paymentResult?.isOffline ? 'PENDING SYNC' : 'SETTLED ONLINE'}
-              </span>
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span className="text-secondary">From</span>
+              <span style={{ fontWeight: 500 }}>{user?.vpa || user?.username}</span>
             </div>
-
-            <p style={{ fontSize: '13px', color: '#94a3b8', lineHeight: 1.4, maxWidth: '280px', margin: '0 auto 16px' }}>
-              {paymentResult?.isOffline
-                ? 'Offline transaction stored securely on this device.'
-                : 'Payment submitted directly to Spring Boot backend.'}
-            </p>
-
-            {/* Transaction metadata */}
-            {tx && (
-              <div style={{
-                paddingTop: '16px',
-                borderTop: '1px solid var(--border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-                fontSize: '12px',
-                textAlign: 'left'
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Transaction ID:</span>
-                  <span style={{ fontFamily: 'monospace' }}>{tx.transactionId.substring(0, 16)}...</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Nonce:</span>
-                  <span style={{ fontFamily: 'monospace' }}>{tx.nonce}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Storage Engine:</span>
-                  <span style={{ color: '#818cf8', fontWeight: 600 }}>offsetDB (IndexedDB)</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>New Offline Balance:</span>
-                  <strong>₹{localWallet?.balance.toFixed(2) || '0.00'}</strong>
-                </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span className="text-secondary">To</span>
+              <span style={{ fontWeight: 500 }}>{recipient.name || recipient.vpa} ({recipient.vpa})</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span className="text-secondary">Method</span>
+              <span style={{ fontWeight: 500 }}>{isOnline ? 'Online settlement' : 'Offline wallet (offsetDB)'}</span>
+            </div>
+            {note && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="text-secondary">Note</span>
+                <span style={{ fontWeight: 500 }}>{note}</span>
               </div>
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
             <button
-              onClick={() => { setStep('scan'); setRecipient(null); setPaymentResult(null); }}
+              type="button"
+              onClick={() => setStep('details')}
+              disabled={processing}
+              className="btn btn-secondary btn-lg"
+              style={{ flex: 1 }}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmPayment}
+              disabled={processing}
+              className="btn btn-primary btn-lg"
+              style={{ flex: 2 }}
+            >
+              {processing ? (
+                <>
+                  <Loader2 className="spinner" size={16} />
+                  <span>Processing...</span>
+                </>
+              ) : (
+                <span>Confirm & pay ₹{parseFloat(amount).toFixed(2)}</span>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 4: Payment Receipt */}
+      {step === 'receipt' && (
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+            <div>
+              <h3 className="section-title" style={{ fontSize: '18px' }}>
+                {paymentResult?.isOffline ? 'Payment Recorded' : 'Online Payment Settled'}
+              </h3>
+              <div className="amount-display" style={{ marginTop: '6px' }}>
+                ₹{parseFloat(amount).toFixed(2)}
+              </div>
+              <div className="text-secondary" style={{ marginTop: '4px' }}>
+                To: <strong style={{ color: 'var(--text-primary)' }}>{recipient?.name || recipient?.vpa}</strong>
+              </div>
+            </div>
+
+            {paymentResult?.isOffline ? (
+              <span className="status-label status-warning">
+                <Clock size={13} />
+                <span>PENDING SYNC</span>
+              </span>
+            ) : (
+              <span className="status-label status-success">
+                <CheckCircle2 size={13} />
+                <span>SETTLED</span>
+              </span>
+            )}
+          </div>
+
+          <div className={`alert-banner ${paymentResult?.isOffline ? 'alert-warning' : 'alert-success'}`}>
+            <span>
+              {paymentResult?.isOffline
+                ? 'Offline transaction stored securely on this device in offsetDB. It is not settled yet and will synchronize when connectivity returns.'
+                : 'Transaction verified and settled on the Spring Boot core ledger.'}
+            </span>
+          </div>
+
+          {tx && (
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="text-secondary">Transaction ID</span>
+                <span style={{ fontFamily: 'monospace' }}>{tx.transactionId}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="text-secondary">Nonce</span>
+                <span style={{ fontFamily: 'monospace' }}>{tx.nonce}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="text-secondary">Storage</span>
+                <span>offsetDB (IndexedDB)</span>
+              </div>
+              {note && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span className="text-secondary">Note</span>
+                  <span>{note}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span className="text-secondary">Remaining offline balance</span>
+                <strong className="tabular-nums">₹{availableBal.toFixed(2)}</strong>
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setStep('recipient');
+                setRecipient(null);
+                setPaymentResult(null);
+                setNote('');
+              }}
               className="btn btn-secondary"
               style={{ flex: 1 }}
             >
-              Scan Another
+              New payment
             </button>
             <button
+              type="button"
               onClick={() => navigate('/transactions')}
               className="btn btn-primary"
               style={{ flex: 1 }}
             >
-              View Activity
+              View transactions
             </button>
           </div>
         </div>

@@ -57,6 +57,13 @@
             <artifactId>jackson-databind</artifactId>
         </dependency>
 
+        <!-- Razorpay: bank → offline wallet top-up (Orders + signature verify) -->
+        <dependency>
+            <groupId>com.razorpay</groupId>
+            <artifactId>razorpay-java</artifactId>
+            <version>1.4.10</version>
+        </dependency>
+
         <!-- Security & JWT for OffSet Auth & Wallet -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

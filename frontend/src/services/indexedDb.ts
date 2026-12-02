@@ -33,6 +33,7 @@ export interface LocalWallet {
   transactionLimit: number;
   dailyLimit: number;
   dailyUsed: number;
+  dailyUsageDate?: string;
   walletVersion: number;
   lastUpdatedAt: string;
 }
@@ -234,6 +235,38 @@ export async function deductWalletBalance(owner: string, amount: number): Promis
     ...current,
     balance: parseFloat((current.balance - amount).toFixed(2)),
     dailyUsed: parseFloat((current.dailyUsed + amount).toFixed(2)),
+    walletVersion: current.walletVersion + 1,
+    lastUpdatedAt: new Date().toISOString(),
+  };
+
+  await saveWallet(updated);
+  return updated;
+}
+
+/**
+ * Credits amount to the local wallet in offsetDB.
+ */
+export async function creditWalletBalance(owner: string, amount: number): Promise<LocalWallet> {
+  let current = await getWallet(owner);
+  if (!current) {
+    current = {
+      owner,
+      balance: 0,
+      transactionLimit: 2000,
+      dailyLimit: 10000,
+      dailyUsed: 0,
+      walletVersion: 1,
+      lastUpdatedAt: new Date().toISOString(),
+    };
+  }
+
+  if (amount <= 0) {
+    throw new Error('Credit amount must be positive');
+  }
+
+  const updated: LocalWallet = {
+    ...current,
+    balance: parseFloat((current.balance + amount).toFixed(2)),
     walletVersion: current.walletVersion + 1,
     lastUpdatedAt: new Date().toISOString(),
   };

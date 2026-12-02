@@ -1,50 +1,41 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Home, Wallet, QrCode, ArrowLeftRight, User } from 'lucide-react';
+import { LayoutGrid, ArrowUpRight, Wallet, ArrowLeftRight } from 'lucide-react';
 
 export const BottomNav: React.FC = () => {
   return (
-    <nav className="bottom-nav">
+    <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
       <NavLink
         to="/"
-        className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+        className={({ isActive }) => `mobile-nav-item ${isActive ? 'active' : ''}`}
         end
       >
-        <Home size={22} />
-        <span>Home</span>
-      </NavLink>
-
-      <NavLink
-        to="/wallet"
-        className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-      >
-        <Wallet size={22} />
-        <span>Wallet</span>
+        <LayoutGrid size={18} />
+        <span>Overview</span>
       </NavLink>
 
       <NavLink
         to="/scan"
-        className="nav-item scan-fab"
-        aria-label="Scan QR"
+        className={({ isActive }) => `mobile-nav-item ${isActive ? 'active' : ''}`}
       >
-        <QrCode size={26} />
-        <span>Scan</span>
+        <ArrowUpRight size={18} />
+        <span>Send</span>
+      </NavLink>
+
+      <NavLink
+        to="/wallet"
+        className={({ isActive }) => `mobile-nav-item ${isActive ? 'active' : ''}`}
+      >
+        <Wallet size={18} />
+        <span>Wallet</span>
       </NavLink>
 
       <NavLink
         to="/transactions"
-        className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+        className={({ isActive }) => `mobile-nav-item ${isActive ? 'active' : ''}`}
       >
-        <ArrowLeftRight size={22} />
+        <ArrowLeftRight size={18} />
         <span>Activity</span>
-      </NavLink>
-
-      <NavLink
-        to="/profile"
-        className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-      >
-        <User size={22} />
-        <span>Profile</span>
       </NavLink>
     </nav>
   );

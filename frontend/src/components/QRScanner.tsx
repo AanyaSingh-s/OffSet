@@ -111,60 +111,27 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', width: '100%' }}>
-      {/* Tabs */}
-      <div style={{
-        display: 'flex',
-        background: 'var(--bg-surface)',
-        padding: '4px',
-        borderRadius: '14px',
-        border: '1px solid var(--border-subtle)',
-        gap: '4px'
-      }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%' }}>
+      {/* Clean Underline Tabs */}
+      <div className="tab-bar">
         <button
           type="button"
           onClick={() => setActiveTab('camera')}
-          style={{
-            flex: 1,
-            minHeight: '36px',
-            borderRadius: '10px',
-            border: 'none',
-            background: activeTab === 'camera' ? 'var(--primary-gradient)' : 'transparent',
-            color: activeTab === 'camera' ? '#fff' : 'var(--text-secondary)',
-            fontSize: '12px',
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            cursor: 'pointer'
-          }}
+          className={`tab-btn ${activeTab === 'camera' ? 'active' : ''}`}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
-          <Camera size={14} />
-          <span>Camera</span>
+          <Camera size={15} />
+          <span>Camera Scan</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('manual')}
-          style={{
-            flex: 1,
-            minHeight: '36px',
-            borderRadius: '10px',
-            border: 'none',
-            background: activeTab === 'manual' ? 'var(--primary-gradient)' : 'transparent',
-            color: activeTab === 'manual' ? '#fff' : 'var(--text-secondary)',
-            fontSize: '12px',
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            cursor: 'pointer'
-          }}
+          className={`tab-btn ${activeTab === 'manual' ? 'active' : ''}`}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
-          <Keyboard size={14} />
-          <span>Manual</span>
+          <Keyboard size={15} />
+          <span>Enter VPA</span>
         </button>
 
         <button
@@ -173,24 +140,11 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
             setActiveTab('upload');
             fileInputRef.current?.click();
           }}
-          style={{
-            flex: 1,
-            minHeight: '36px',
-            borderRadius: '10px',
-            border: 'none',
-            background: activeTab === 'upload' ? 'var(--primary-gradient)' : 'transparent',
-            color: activeTab === 'upload' ? '#fff' : 'var(--text-secondary)',
-            fontSize: '12px',
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            cursor: 'pointer'
-          }}
+          className={`tab-btn ${activeTab === 'upload' ? 'active' : ''}`}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
-          <Image size={14} />
-          <span>Gallery</span>
+          <Image size={15} />
+          <span>Upload QR</span>
         </button>
       </div>
 
@@ -204,25 +158,23 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
       <div id="qr-reader-temp" style={{ display: 'none' }}></div>
 
       {scannerError && (
-        <div style={{
-          background: 'rgba(239, 68, 68, 0.12)',
-          border: '1px solid rgba(239, 68, 68, 0.35)',
-          borderRadius: '12px',
-          padding: '10px 14px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          color: '#fca5a5',
-          fontSize: '12px'
-        }}>
-          <AlertCircle size={16} style={{ flexShrink: 0 }} />
+        <div className="alert-banner alert-error">
+          <AlertCircle size={16} style={{ flexShrink: 0, marginTop: '1px' }} />
           <span>{scannerError}</span>
         </div>
       )}
 
       {/* Tab: Camera */}
       {activeTab === 'camera' && (
-        <div style={{ position: 'relative', width: '100%', borderRadius: '20px', overflow: 'hidden', background: '#000', minHeight: '260px' }}>
+        <div style={{
+          position: 'relative',
+          width: '100%',
+          borderRadius: '8px',
+          overflow: 'hidden',
+          backgroundColor: '#111418',
+          border: '1px solid var(--border)',
+          minHeight: '260px'
+        }}>
           <div id="qr-reader-container" style={{ width: '100%' }}></div>
           {!isScanning && (
             <div style={{
@@ -234,19 +186,31 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
               justifyContent: 'center',
               gap: '12px',
               padding: '20px',
-              textAlign: 'center'
+              textAlign: 'center',
+              backgroundColor: 'var(--bg-surface)'
             }}>
-              <Camera size={36} color="#818cf8" />
-              <div style={{ fontSize: '13px', color: '#cbd5e1' }}>Point camera at any UPI QR code</div>
-              <button
-                type="button"
-                onClick={startScanner}
-                className="btn btn-secondary"
-                style={{ minHeight: '36px', padding: '6px 14px', fontSize: '12px' }}
-              >
-                <RefreshCw size={14} />
-                <span>Retry Camera</span>
-              </button>
+              <Camera size={32} color="var(--text-secondary)" />
+              <div style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: 500 }}>
+                Point camera at a UPI or OffSet QR code
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  onClick={startScanner}
+                  className="btn btn-secondary btn-sm"
+                >
+                  <RefreshCw size={14} />
+                  <span>Retry Camera</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('manual')}
+                  className="btn btn-primary btn-sm"
+                >
+                  <Keyboard size={14} />
+                  <span>Enter VPA Manually</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -254,8 +218,8 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
 
       {/* Tab: Manual VPA */}
       {activeTab === 'manual' && (
-        <form onSubmit={handleManualSubmit} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div className="input-group" style={{ marginBottom: 0 }}>
+        <form onSubmit={handleManualSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="input-group">
             <label className="input-label" htmlFor="manual-vpa">Recipient VPA / UPI ID</label>
             <input
               id="manual-vpa"
@@ -267,7 +231,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
             />
           </div>
 
-          <div className="input-group" style={{ marginBottom: 0 }}>
+          <div className="input-group">
             <label className="input-label" htmlFor="manual-name">Recipient Name (Optional)</label>
             <input
               id="manual-name"
@@ -280,54 +244,52 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
           </div>
 
           {/* Quick Demo Payees */}
-          <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ flex: 1, minHeight: '32px', padding: '4px', fontSize: '11px' }}
-              onClick={() => { setManualVpa('bob@demo'); setManualName('Bob'); }}
-            >
-              bob@demo
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ flex: 1, minHeight: '32px', padding: '4px', fontSize: '11px' }}
-              onClick={() => { setManualVpa('alice@demo'); setManualName('Alice'); }}
-            >
-              alice@demo
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ flex: 1, minHeight: '32px', padding: '4px', fontSize: '11px' }}
-              onClick={() => { setManualVpa('carol@demo'); setManualName('Carol'); }}
-            >
-              carol@demo
-            </button>
+          <div>
+            <div className="text-secondary" style={{ marginBottom: '6px' }}>Quick recipients:</div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {[
+                { vpa: 'bob@demo', name: 'Bob' },
+                { vpa: 'alice@demo', name: 'Alice' },
+                { vpa: 'carol@demo', name: 'Carol' },
+              ].map((payee) => (
+                <button
+                  key={payee.vpa}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => { setManualVpa(payee.vpa); setManualName(payee.name); }}
+                >
+                  {payee.vpa}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '6px' }}>
-            Proceed to Payment
+          <button type="submit" className="btn btn-primary btn-lg" style={{ width: '100%' }}>
+            Continue to payment details
           </button>
         </form>
       )}
 
       {/* Tab: Upload Gallery */}
       {activeTab === 'upload' && (
-        <div className="card" style={{ textAlign: 'center', padding: '24px' }}>
-          <Image size={36} color="#818cf8" style={{ margin: '0 auto 12px' }} />
-          <div style={{ fontSize: '14px', fontWeight: 600 }}>Select QR Image from Gallery</div>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '6px 0 16px' }}>
-            Supports screenshots and photo captures of standard UPI QR codes
+        <div style={{
+          border: '1px dashed var(--border-strong)',
+          borderRadius: '8px',
+          padding: '24px',
+          textAlign: 'center',
+          backgroundColor: 'var(--bg-surface)'
+        }}>
+          <Image size={28} color="var(--text-secondary)" style={{ margin: '0 auto 10px' }} />
+          <div style={{ fontSize: '14px', fontWeight: 600 }}>Upload QR code image</div>
+          <div className="text-secondary" style={{ margin: '4px 0 16px' }}>
+            Supports PNG/JPG screenshots of standard UPI QR codes
           </div>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-sm"
             onClick={() => fileInputRef.current?.click()}
-            style={{ width: '100%' }}
           >
-            Browse Files
+            Select file
           </button>
         </div>
       )}

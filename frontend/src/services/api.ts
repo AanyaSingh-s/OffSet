@@ -149,16 +149,61 @@ export const WalletService = {
   getLimits: async () => {
     return apiRequest('/api/wallet/limits');
   },
+  fundingConfig: async () => {
+    return apiRequest<{ enabled: boolean; mode: 'RAZORPAY' | 'MOCK'; keyId: string | null; currency: string }>(
+      '/api/wallet/funding-config'
+    );
+  },
   fund: async (amount: number) => {
     return apiRequest('/api/wallet/fund', {
       method: 'POST',
       body: JSON.stringify({ amount }),
     });
   },
+  createRazorpayOrder: async (amount: number) => {
+    return apiRequest<{
+      orderId: string;
+      keyId: string;
+      currency: string;
+      amountPaise: number;
+      amountInr: number;
+      receipt: string;
+    }>('/api/wallet/razorpay/order', {
+      method: 'POST',
+      body: JSON.stringify({ amount }),
+    });
+  },
+  confirmRazorpay: async (payload: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }) => {
+    return apiRequest('/api/wallet/razorpay/confirm', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };
 
 export const TransactionService = {
+  list: async (vpa?: string) => {
+    const url = vpa ? `/api/transactions?vpa=${encodeURIComponent(vpa)}` : '/api/transactions';
+    return apiRequest<any[]>(url);
+  },
+  pull: async (vpa?: string) => {
+    const url = vpa ? `/api/sync/pull?vpa=${encodeURIComponent(vpa)}` : '/api/sync/pull';
+    return apiRequest<any[]>(url);
+  },
+};
+
+export const AccountService = {
   list: async () => {
-    return apiRequest<any[]>('/api/transactions');
+    return apiRequest<Array<{ vpa: string; holderName: string; balance: number }>>('/api/accounts');
+  },
+};
+
+export const SecurityService = {
+  getServerKey: async () => {
+    return apiRequest<{ publicKey: string; algorithm: string; hybridScheme: string }>('/api/server-key');
   },
 };

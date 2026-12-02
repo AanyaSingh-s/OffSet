@@ -2,42 +2,56 @@ package com.demo.upimesh.controller;
 
 import com.demo.upimesh.model.Account;
 import com.demo.upimesh.model.AccountRepository;
+import com.demo.upimesh.model.OfflineWallet;
+import com.demo.upimesh.model.OfflineWalletRepository;
 import com.demo.upimesh.model.Transaction;
 import com.demo.upimesh.model.TransactionRepository;
+import com.demo.upimesh.model.User;
+import com.demo.upimesh.model.UserRepository;
 import com.demo.upimesh.service.IdempotencyService;
+import com.demo.upimesh.service.MlRiskClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.Principal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 
-/**
- * Day 7: OffSet Automatic Synchronization Controller
- * Accepts synced offline transactions from mobile clients,
- * applies idempotent duplicate checking, risk evaluation, and ledger updates.
- *
- * Supported Response States:
- *   - SUCCESS
- *   - DUPLICATE
- *   - FAILED
- *   - FRAUD_FLAGGED
- */
 @RestController
 @RequestMapping("/api/sync")
 public class SyncController {
-
     private static final Logger log = LoggerFactory.getLogger(SyncController.class);
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
-    @Autowired private AccountRepository accountRepo;
-    @Autowired private TransactionRepository txRepo;
-    @Autowired private IdempotencyService idempotency;
+    private final AccountRepository accountRepo;
+    private final TransactionRepository txRepo;
+    private final IdempotencyService idempotency;
+    private final UserRepository userRepo;
+    private final OfflineWalletRepository walletRepo;
+    private final MlRiskClient mlRiskClient;
+
+    public SyncController(AccountRepository accountRepo, TransactionRepository txRepo,
+                          IdempotencyService idempotency, UserRepository userRepo,
+                          OfflineWalletRepository walletRepo, MlRiskClient mlRiskClient) {
+        this.accountRepo = accountRepo;
+        this.txRepo = txRepo;
+        this.idempotency = idempotency;
+        this.userRepo = userRepo;
+        this.walletRepo = walletRepo;
+        this.mlRiskClient = mlRiskClient;
+    }
 
     public static class SyncTransactionRequest {
         public String transactionId;
@@ -46,122 +60,311 @@ public class SyncController {
         public BigDecimal amount;
         public String nonce;
         public String createdAt;
-        public String pin;
     }
 
-    public static class SyncTransactionResponse {
-        public String status; // SUCCESS, DUPLICATE, FAILED, FRAUD_FLAGGED
-        public String transactionId;
-        public String message;
-        public Long ledgerTransactionId;
-
-        public SyncTransactionResponse() {}
-
-        public SyncTransactionResponse(String status, String transactionId, String message, Long ledgerTransactionId) {
-            this.status = status;
-            this.transactionId = transactionId;
-            this.message = message;
-            this.ledgerTransactionId = ledgerTransactionId;
-        }
-    }
+    public record SyncTransactionResponse(String status, String transactionId,
+                                          String message, Long ledgerTransactionId) {}
 
     @PostMapping("/transaction")
     @Transactional
-    public ResponseEntity<SyncTransactionResponse> syncTransaction(@RequestBody SyncTransactionRequest req) {
-        log.info("Received sync request: txId={}, sender={}, receiver={}, amount={}",
-                req.transactionId, req.sender, req.receiver, req.amount);
+    public ResponseEntity<SyncTransactionResponse> syncTransaction(
+            @RequestBody SyncTransactionRequest req, Principal principal) {
+        if (principal == null) return response(HttpStatus.UNAUTHORIZED, "FAILED", req, "Authentication required", null);
+        if (req == null || blank(req.transactionId) || blank(req.sender) || blank(req.receiver) ||
+                req.amount == null || req.amount.signum() <= 0 || blank(req.nonce)) {
+            return response(HttpStatus.BAD_REQUEST, "FAILED", req, "Transaction fields are missing or invalid", null);
+        }
 
-        if (req.transactionId == null || req.transactionId.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(
-                    new SyncTransactionResponse("FAILED", req.transactionId, "Missing transactionId", null)
+        Optional<User> authenticated = userRepo.findByUsername(principal.getName());
+        if (authenticated.isEmpty()) return response(HttpStatus.UNAUTHORIZED, "FAILED", req, "User account not found", null);
+        User senderUser = authenticated.get();
+        if (!senderUser.getVpa().equalsIgnoreCase(req.sender.trim()) && !senderUser.getUsername().equalsIgnoreCase(req.sender.trim())) {
+            return response(HttpStatus.FORBIDDEN, "FAILED", req, "Sender does not match the authenticated user", null);
+        }
+
+        User receiverUser = findUserByVpaOrUsername(req.receiver.trim());
+        String receiverVpa = (receiverUser != null) ? receiverUser.getVpa() : req.receiver.trim();
+        Instant signedAt;
+        try {
+            signedAt = blank(req.createdAt) ? Instant.now() : Instant.parse(req.createdAt);
+        } catch (Exception ex) {
+            return response(HttpStatus.BAD_REQUEST, "FAILED", req, "createdAt must be an ISO-8601 timestamp", null);
+        }
+
+        String packetHash = stableHash("offline-sync:" + req.transactionId.trim());
+        if (txRepo.existsByPacketHash(packetHash) || txRepo.existsByNonce(req.nonce.trim())) {
+            return response(HttpStatus.OK, "DUPLICATE", req, "Transaction was already processed", null);
+        }
+        if (!idempotency.claim(packetHash)) {
+            return response(HttpStatus.OK, "DUPLICATE", req, "Transaction is already being processed or settled", null);
+        }
+
+        boolean recorded = false;
+        try {
+            Account sender = accountRepo.findById(senderUser.getVpa()).orElseGet(() ->
+                    accountRepo.save(new Account(senderUser.getVpa(), senderUser.getFullName(), BigDecimal.ZERO.setScale(2)))
             );
-        }
-
-        // 1. Idempotency Gate (Guarantees at-most-once settlement)
-        String idempotencyKey = "sync_" + req.transactionId;
-        if (!idempotency.claim(idempotencyKey)) {
-            log.info("DUPLICATE transaction {} dropped by idempotency cache", req.transactionId);
-            return ResponseEntity.ok(
-                    new SyncTransactionResponse("DUPLICATE", req.transactionId, "Transaction already settled", null)
+            Account receiver = accountRepo.findById(receiverVpa).orElseGet(() -> {
+                String name = (receiverUser != null) ? receiverUser.getFullName() : receiverVpa;
+                return accountRepo.save(new Account(receiverVpa, name, BigDecimal.ZERO.setScale(2)));
+            });
+            OfflineWallet senderWallet = walletRepo.findByOwner(senderUser.getUsername()).orElseGet(() ->
+                    walletRepo.save(new OfflineWallet(senderUser.getUsername(), BigDecimal.ZERO.setScale(2),
+                            new BigDecimal("2000.00"), new BigDecimal("10000.00")))
             );
+            if (sender.getVpa().equalsIgnoreCase(receiver.getVpa())) {
+                return response(HttpStatus.OK, "FAILED", req, "Cannot transfer to the same account", null);
+            }
+
+            resetDailyUsage(senderWallet);
+            if (req.amount.compareTo(senderWallet.getTransactionLimit()) > 0 ||
+                    senderWallet.getDailyUsed().add(req.amount).compareTo(senderWallet.getDailyLimit()) > 0 ||
+                    senderWallet.getBalance().compareTo(req.amount) < 0 ||
+                    sender.getBalance().compareTo(req.amount) < 0) {
+                return response(HttpStatus.OK, "FAILED", req, "Insufficient balance or offline spending limit exceeded", null);
+            }
+
+            MlRiskClient.Assessment assessment = mlRiskClient.assess(sender.getVpa(), receiver.getVpa(),
+                    req.amount, signedAt, sender.getBalance(),
+                    senderWallet.getWalletVersion() == null ? 0L : senderWallet.getWalletVersion(),
+                    packetHash, req.nonce.trim());
+            if ("REJECT".equalsIgnoreCase(assessment.action()) || "FLAG".equalsIgnoreCase(assessment.action())) {
+                Transaction riskRecord = saveTransaction(req, sender.getVpa(), receiver.getVpa(), packetHash,
+                        signedAt, assessment, "REJECT".equalsIgnoreCase(assessment.action())
+                                ? Transaction.Status.REJECTED : Transaction.Status.FLAGGED);
+                recorded = true;
+                return response(HttpStatus.OK, "FRAUD_FLAGGED", req,
+                        "Transaction held by risk assessment (" + assessment.level() + ")", riskRecord.getId());
+            }
+
+            sender.setBalance(sender.getBalance().subtract(req.amount));
+            receiver.setBalance(receiver.getBalance().add(req.amount));
+            senderWallet.setBalance(senderWallet.getBalance().subtract(req.amount));
+            senderWallet.setDailyUsed(senderWallet.getDailyUsed().add(req.amount));
+            senderWallet.setWalletVersion(senderWallet.getWalletVersion() + 1);
+            senderWallet.setUpdatedAt(Instant.now());
+
+            if (receiverUser != null) {
+                OfflineWallet receiverWallet = walletRepo.findByOwner(receiverUser.getUsername()).orElseGet(() ->
+                        walletRepo.save(new OfflineWallet(receiverUser.getUsername(), BigDecimal.ZERO.setScale(2),
+                                new BigDecimal("2000.00"), new BigDecimal("10000.00")))
+                );
+                receiverWallet.setBalance(receiverWallet.getBalance().add(req.amount));
+                receiverWallet.setWalletVersion(receiverWallet.getWalletVersion() + 1);
+                receiverWallet.setUpdatedAt(Instant.now());
+                walletRepo.save(receiverWallet);
+            }
+            accountRepo.save(sender);
+            accountRepo.save(receiver);
+            walletRepo.save(senderWallet);
+
+            Transaction saved = saveTransaction(req, sender.getVpa(), receiver.getVpa(), packetHash,
+                    signedAt, assessment, Transaction.Status.SETTLED);
+            recorded = true;
+            log.info("Settled offline transaction {} for {} to {}", req.transactionId, sender.getVpa(), receiver.getVpa());
+            return response(HttpStatus.OK, "SUCCESS", req, "Transaction settled successfully", saved.getId());
+        } catch (RuntimeException ex) {
+            log.error("Offline transaction sync failed for {}", req.transactionId, ex);
+            throw ex;
+        } finally {
+            if (!recorded) idempotency.release(packetHash);
         }
-
-        // 2. Fraud / Risk Evaluation Check
-        if (req.receiver != null && (req.receiver.contains("fraud") || req.receiver.contains("scam") || req.receiver.contains("flagged"))) {
-            log.warn("FRAUD_FLAGGED: Suspicious payee pattern in transaction {}", req.transactionId);
-            return ResponseEntity.ok(
-                    new SyncTransactionResponse("FRAUD_FLAGGED", req.transactionId, "Transaction blocked by OffSet Risk Service", null)
-            );
-        }
-
-        if (req.amount != null && req.amount.compareTo(new BigDecimal("20000.00")) > 0) {
-            log.warn("FRAUD_FLAGGED: Exceeds absolute offline threshold {}", req.transactionId);
-            return ResponseEntity.ok(
-                    new SyncTransactionResponse("FRAUD_FLAGGED", req.transactionId, "Amount exceeds security threshold", null)
-            );
-        }
-
-        // 3. Validation
-        if (req.amount == null || req.amount.compareTo(BigDecimal.ZERO) <= 0) {
-            return ResponseEntity.ok(
-                    new SyncTransactionResponse("FAILED", req.transactionId, "Amount must be positive", null)
-            );
-        }
-
-        Account senderAccount = accountRepo.findById(req.sender).orElse(null);
-        if (senderAccount == null) {
-            // In demo/prototype, create sender account with default balance if first time
-            senderAccount = accountRepo.save(new Account(req.sender, req.sender, new BigDecimal("5000.00")));
-        }
-
-        Account receiverAccount = accountRepo.findById(req.receiver).orElse(null);
-        if (receiverAccount == null) {
-            // Auto-provision receiver account in demo ledger
-            receiverAccount = accountRepo.save(new Account(req.receiver, req.receiver, BigDecimal.ZERO));
-        }
-
-        // 4. Ledger Balance Check
-        if (senderAccount.getBalance().compareTo(req.amount) < 0) {
-            log.warn("FAILED: Insufficient core ledger balance for sender {}", req.sender);
-            return ResponseEntity.ok(
-                    new SyncTransactionResponse("FAILED", req.transactionId, "Insufficient account balance in core ledger", null)
-            );
-        }
-
-        // 5. Atomic Settlement
-        senderAccount.setBalance(senderAccount.getBalance().subtract(req.amount));
-        receiverAccount.setBalance(receiverAccount.getBalance().add(req.amount));
-        accountRepo.save(senderAccount);
-        accountRepo.save(receiverAccount);
-
-        Transaction ledgerTx = new Transaction();
-        ledgerTx.setPacketHash(req.nonce != null ? req.nonce : req.transactionId);
-        ledgerTx.setSenderVpa(req.sender);
-        ledgerTx.setReceiverVpa(req.receiver);
-        ledgerTx.setAmount(req.amount);
-        ledgerTx.setSignedAt(Instant.now());
-        ledgerTx.setSettledAt(Instant.now());
-        ledgerTx.setBridgeNodeId("mobile_sync_client");
-        ledgerTx.setHopCount(0);
-        ledgerTx.setStatus(Transaction.Status.SETTLED);
-        Transaction savedTx = txRepo.save(ledgerTx);
-
-        log.info("SUCCESS: Synced and settled offline transaction {} (ledgerTxId={})",
-                req.transactionId, savedTx.getId());
-
-        return ResponseEntity.ok(
-                new SyncTransactionResponse("SUCCESS", req.transactionId, "Transaction settled successfully", savedTx.getId())
-        );
     }
 
     @PostMapping("/batch")
     @Transactional
-    public ResponseEntity<List<SyncTransactionResponse>> syncBatch(@RequestBody List<SyncTransactionRequest> batch) {
+    public ResponseEntity<List<SyncTransactionResponse>> syncBatch(
+            @RequestBody List<SyncTransactionRequest> batch, Principal principal) {
+        if (batch == null) return ResponseEntity.badRequest().body(List.of());
         List<SyncTransactionResponse> results = new ArrayList<>();
         for (SyncTransactionRequest req : batch) {
-            ResponseEntity<SyncTransactionResponse> res = syncTransaction(req);
-            results.add(res.getBody());
+            results.add(syncTransaction(req, principal).getBody());
         }
         return ResponseEntity.ok(results);
+    }
+
+    @GetMapping("/pull")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> pullTransactions(@RequestParam(required = false) String vpa, Principal principal) {
+        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        User user = userRepo.findByUsername(principal.getName()).orElse(null);
+        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (!blank(vpa) && !vpa.equalsIgnoreCase(user.getVpa()) && !vpa.equalsIgnoreCase(user.getUsername())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Cannot read another user's transactions");
+        }
+        return ResponseEntity.ok(txRepo.findBySenderOrReceiver(user.getVpa(), user.getUsername()));
+    }
+
+    public static class ManualTransferRequest {
+        public String sender;
+        public String receiver;
+        public BigDecimal amount;
+        public String description;
+    }
+
+    public record ManualTransferResponse(
+            boolean success,
+            String message,
+            String transactionId,
+            String senderVpa,
+            String receiverVpa,
+            BigDecimal amount,
+            BigDecimal senderAccountBalance,
+            BigDecimal receiverAccountBalance,
+            BigDecimal senderWalletBalance,
+            BigDecimal receiverWalletBalance
+    ) {}
+
+    @PostMapping("/manual-request")
+    @Transactional
+    public ResponseEntity<?> manualTransfer(@RequestBody ManualTransferRequest req, Principal principal) {
+        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Authentication required");
+        if (req == null || req.amount == null || req.amount.signum() <= 0) {
+            return ResponseEntity.badRequest().body("Amount must be greater than zero");
+        }
+
+        String senderId = (req.sender != null && !req.sender.isBlank()) ? req.sender.trim() : principal.getName();
+        String receiverId = (req.receiver != null && !req.receiver.isBlank()) ? req.receiver.trim() : "alice@demo";
+
+        User senderUser = findUserByVpaOrUsername(senderId);
+        User receiverUser = findUserByVpaOrUsername(receiverId);
+
+        if (senderUser == null) {
+            return ResponseEntity.badRequest().body("Sender user not found: " + senderId);
+        }
+        if (receiverUser == null) {
+            return ResponseEntity.badRequest().body("Receiver user not found: " + receiverId);
+        }
+
+        if (senderUser.getVpa().equalsIgnoreCase(receiverUser.getVpa())) {
+            return ResponseEntity.badRequest().body("Cannot transfer to the same account");
+        }
+
+        Account senderAcc = accountRepo.findById(senderUser.getVpa()).orElseGet(() ->
+                accountRepo.save(new Account(senderUser.getVpa(), senderUser.getFullName(), new BigDecimal("1000.00"))));
+        Account receiverAcc = accountRepo.findById(receiverUser.getVpa()).orElseGet(() ->
+                accountRepo.save(new Account(receiverUser.getVpa(), receiverUser.getFullName(), BigDecimal.ZERO.setScale(2))));
+
+        OfflineWallet senderWallet = walletRepo.findByOwner(senderUser.getUsername()).orElseGet(() ->
+                walletRepo.save(new OfflineWallet(senderUser.getUsername(), new BigDecimal("1000.00"),
+                        new BigDecimal("2000.00"), new BigDecimal("10000.00"))));
+        OfflineWallet receiverWallet = walletRepo.findByOwner(receiverUser.getUsername()).orElseGet(() ->
+                walletRepo.save(new OfflineWallet(receiverUser.getUsername(), BigDecimal.ZERO.setScale(2),
+                        new BigDecimal("2000.00"), new BigDecimal("10000.00"))));
+
+        // Deduct sender balances
+        senderAcc.setBalance(senderAcc.getBalance().subtract(req.amount));
+        senderWallet.setBalance(senderWallet.getBalance().subtract(req.amount).max(BigDecimal.ZERO));
+        senderWallet.setDailyUsed(senderWallet.getDailyUsed().add(req.amount));
+        senderWallet.setWalletVersion(senderWallet.getWalletVersion() + 1);
+        senderWallet.setUpdatedAt(Instant.now());
+
+        // Credit receiver balances
+        receiverAcc.setBalance(receiverAcc.getBalance().add(req.amount));
+        receiverWallet.setBalance(receiverWallet.getBalance().add(req.amount));
+        receiverWallet.setWalletVersion(receiverWallet.getWalletVersion() + 1);
+        receiverWallet.setUpdatedAt(Instant.now());
+
+        accountRepo.save(senderAcc);
+        accountRepo.save(receiverAcc);
+        walletRepo.save(senderWallet);
+        walletRepo.save(receiverWallet);
+
+        String txId = "tx_man_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String packetHash = stableHash("manual-req:" + txId);
+        String nonce = "nonce_man_" + java.util.UUID.randomUUID().toString().substring(0, 10);
+
+        Transaction tx = new Transaction();
+        tx.setPacketHash(packetHash);
+        tx.setNonce(nonce);
+        tx.setSenderVpa(senderUser.getVpa());
+        tx.setReceiverVpa(receiverUser.getVpa());
+        tx.setAmount(req.amount);
+        tx.setSignedAt(Instant.now());
+        tx.setSettledAt(Instant.now());
+        tx.setBridgeNodeId("manual_request_simulation");
+        tx.setHopCount(0);
+        tx.setStatus(Transaction.Status.SETTLED);
+        tx.setRiskScore(BigDecimal.ZERO);
+        tx.setRiskLevel("LOW");
+        tx.setMlDecision("ALLOW");
+        txRepo.save(tx);
+
+        log.info("Manual transfer simulated: sender={}, receiver={}, amount=₹{}",
+                senderUser.getVpa(), receiverUser.getVpa(), req.amount);
+
+        return ResponseEntity.ok(new ManualTransferResponse(
+                true,
+                "Transfer of ₹" + req.amount + " completed successfully from " + senderUser.getVpa() + " to " + receiverUser.getVpa(),
+                txId,
+                senderUser.getVpa(),
+                receiverUser.getVpa(),
+                req.amount,
+                senderAcc.getBalance(),
+                receiverAcc.getBalance(),
+                senderWallet.getBalance(),
+                receiverWallet.getBalance()
+        ));
+    }
+
+    private User findUserByVpaOrUsername(String identifier) {
+        if (identifier == null || identifier.isBlank()) return null;
+        String id = identifier.trim();
+        Optional<User> byVpa = userRepo.findByVpa(id);
+        if (byVpa.isPresent()) return byVpa.get();
+        Optional<User> byUser = userRepo.findByUsername(id);
+        if (byUser.isPresent()) return byUser.get();
+        if (!id.contains("@")) {
+            return userRepo.findByVpa(id + "@demo").orElse(null);
+        }
+        return null;
+    }
+
+    private Transaction saveTransaction(SyncTransactionRequest req, String senderVpa, String receiverVpa,
+                                        String packetHash, Instant signedAt,
+                                        MlRiskClient.Assessment assessment, Transaction.Status status) {
+        Transaction tx = new Transaction();
+        tx.setPacketHash(packetHash);
+        tx.setNonce(req.nonce.trim());
+        tx.setSenderVpa(senderVpa);
+        tx.setReceiverVpa(receiverVpa);
+        tx.setAmount(req.amount);
+        tx.setSignedAt(signedAt);
+        tx.setSettledAt(Instant.now());
+        tx.setBridgeNodeId("mobile_sync_client");
+        tx.setHopCount(0);
+        tx.setStatus(status);
+        tx.setRiskScore(assessment.score());
+        tx.setRiskLevel(assessment.level());
+        tx.setMlDecision(assessment.action());
+        return txRepo.save(tx);
+    }
+
+    private void resetDailyUsage(OfflineWallet wallet) {
+        LocalDate today = LocalDate.now(IST);
+        if (!today.equals(wallet.getDailyUsageDate())) {
+            wallet.setDailyUsageDate(today);
+            wallet.setDailyUsed(BigDecimal.ZERO.setScale(2));
+        }
+    }
+
+    private static ResponseEntity<SyncTransactionResponse> response(HttpStatus httpStatus, String result,
+                                                                     SyncTransactionRequest req,
+                                                                     String message, Long id) {
+        return ResponseEntity.status(httpStatus).body(new SyncTransactionResponse(result,
+                req == null ? null : req.transactionId, message, id));
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty();
+    }
+
+    private static String stableHash(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (Exception ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
     }
 }

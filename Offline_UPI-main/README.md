@@ -1,5 +1,54 @@
 # UPI Offline Mesh — Demo
 
+## OffSet two-user browser prototype (local profile)
+
+The browser app lives in `../frontend`, and the optional behavioural risk API lives in `../ml/ml_service`.
+The local profile uses a persistent H2 file database, creates Alice and Bob once, and labels wallet funding as a mock gateway operation.
+It does not move real bank money. Keep this profile and its credentials on a development machine only.
+
+Open three PowerShell terminals from the workspace root (`Offline_UPI-main`):
+
+```powershell
+# 1. Spring Boot backend on http://localhost:8080
+Set-Location .\Offline_UPI-main
+$env:SPRING_PROFILES_ACTIVE = "local"
+.\mvnw.cmd spring-boot:run
+```
+
+```powershell
+# 2. Python ML service on http://localhost:8000 (optional; backend fails open if unavailable)
+Set-Location .\ml\ml_service
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+pip install -e .
+py -m uvicorn --factory offset_ml.service.app:create_app --port 8000
+```
+
+```powershell
+# 3. Vite frontend on http://localhost:5173; /api is proxied to port 8080
+Set-Location .\frontend
+npm ci
+npm run dev
+```
+
+Local demo logins (development only):
+
+| User | Password | Starting wallet | Receive address |
+| --- | --- | ---: | --- |
+| Alice | `alice-demo-only` | ₹2,000 | `alice@demo` |
+| Bob | `bob-demo-only` | ₹500 | `bob@demo` |
+
+Use two isolated browser profiles (for example, a normal and a private window). Sign in as Alice in one and Bob in the other.
+Alice can enter `bob@demo` manually in Scan, or use the camera scanner with a compatible UPI QR. To demonstrate offline capture,
+use the app's simulated-offline toggle, submit a payment, then restore connectivity and press **Sync Pending** in Activity.
+The receiver sees settled ledger rows on refresh/poll after backend confirmation. There is no device-to-device delivery.
+
+The local database is `Offline_UPI-main/offset-local.mv.db`; restarts preserve balances and transaction rows. Remove that file only
+when intentionally resetting the local demo. The local backend profile enables the ML client; start the ML task to score payments.
+`http://localhost:8080/api/health` reports backend and model availability. If the ML service is unavailable, scoring fails open after
+the backend's deterministic wallet and replay checks. Set `OFFSET_ML_ENABLED=false` to disable scoring explicitly.
+
 A Spring Boot backend that demonstrates **offline UPI payments routed through a Bluetooth-style mesh network**. You're in a basement with zero connectivity. You send your friend ₹500. Your phone encrypts the payment, broadcasts it to nearby phones, and the packet hops device-to-device until *some* phone walks outside, gets 4G, and silently uploads it to this backend. The backend decrypts, deduplicates, and settles.
 
 This repo is the **server side** of that system, plus a software simulator of the mesh so you can demo the whole flow on a single laptop without any real Bluetooth hardware.

@@ -113,6 +113,50 @@ public class AuthDtos {
         public void setAmount(BigDecimal amount) { this.amount = amount; }
     }
 
+    public static class RazorpayConfirmRequest {
+        @NotBlank(message = "razorpay_order_id is required")
+        private String razorpayOrderId;
+        @NotBlank(message = "razorpay_payment_id is required")
+        private String razorpayPaymentId;
+        @NotBlank(message = "razorpay_signature is required")
+        private String razorpaySignature;
+
+        public String getRazorpayOrderId() { return razorpayOrderId; }
+        public void setRazorpayOrderId(String razorpayOrderId) { this.razorpayOrderId = razorpayOrderId; }
+        public String getRazorpayPaymentId() { return razorpayPaymentId; }
+        public void setRazorpayPaymentId(String razorpayPaymentId) { this.razorpayPaymentId = razorpayPaymentId; }
+        public String getRazorpaySignature() { return razorpaySignature; }
+        public void setRazorpaySignature(String razorpaySignature) { this.razorpaySignature = razorpaySignature; }
+    }
+
+    public static class RazorpayOrderResponse {
+        private String orderId;
+        private String keyId;
+        private String currency;
+        private long amountPaise;
+        private BigDecimal amountInr;
+        private String receipt;
+
+        public RazorpayOrderResponse() {}
+
+        public RazorpayOrderResponse(String orderId, String keyId, String currency,
+                                     long amountPaise, BigDecimal amountInr, String receipt) {
+            this.orderId = orderId;
+            this.keyId = keyId;
+            this.currency = currency;
+            this.amountPaise = amountPaise;
+            this.amountInr = amountInr;
+            this.receipt = receipt;
+        }
+
+        public String getOrderId() { return orderId; }
+        public String getKeyId() { return keyId; }
+        public String getCurrency() { return currency; }
+        public long getAmountPaise() { return amountPaise; }
+        public BigDecimal getAmountInr() { return amountInr; }
+        public String getReceipt() { return receipt; }
+    }
+
     public static class FundWalletResponse {
         private boolean success;
         private String message;

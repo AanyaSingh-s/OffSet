@@ -13,6 +13,11 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
 
 @Configuration
 @EnableWebSecurity
@@ -44,6 +49,24 @@ public class SecurityConfig {
     }
 
     @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(List.of(
+                "http://localhost", "https://localhost", "capacitor://localhost",
+                "http://localhost:5173", "http://127.0.0.1:5173",
+                "http://localhost:5174", "http://127.0.0.1:5174"
+        ));
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        config.setAllowCredentials(true);
+        config.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", config);
+        return source;
+    }
+
+    @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -55,8 +78,11 @@ public class SecurityConfig {
                         .requestMatchers("/", "/dashboard", "/h2-console/**", "/favicon.ico", "/css/**", "/js/**").permitAll()
                         // Public auth endpoints
                         .requestMatchers("/api/auth/**").permitAll()
-                        // Existing simulator, bridge, demo, and inspection endpoints
-                        .requestMatchers("/api/server-key", "/api/demo/**", "/api/mesh/**", "/api/bridge/**", "/api/accounts", "/api/transactions").permitAll()
+                        .requestMatchers("/api/health").permitAll()
+                        // Existing simulator, bridge, demo, sync, and inspection endpoints
+                        .requestMatchers("/api/server-key").permitAll()
+                        // Wallet, settlement sync, and user transaction data require a JWT.
+                        .requestMatchers("/api/sync/**", "/api/accounts", "/api/transactions").authenticated()
                         // Protected wallet endpoints
                         .requestMatchers("/api/wallet/**").authenticated()
                         // Default any other request to authenticated

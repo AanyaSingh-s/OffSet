@@ -5,7 +5,8 @@ const config: CapacitorConfig = {
   appName: 'OffSet',
   webDir: 'dist',
   server: {
-    androidScheme: 'https',
+    // Keep Android's WebView and the local Spring Boot URL on HTTP during development.
+    androidScheme: 'http',
     cleartext: true
   }
 };

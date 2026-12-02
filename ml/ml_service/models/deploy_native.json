@@ -34,10 +34,10 @@
   ],
   "model_version": "offset-native-random_forest-f69423ea",
   "thresholds": {
-    "medium": 0.31375890887454744,
-    "high": 0.7025426019014401
+    "medium": 0.3107597465251049,
+    "high": 0.7217032896932486
   },
-  "ml_only_threshold": 0.2915950620738489,
+  "ml_only_threshold": 0.29435451854023253,
   "validation": {
     "logistic_regression": {
       "val_pr_auc": 0.5244172608270435,
@@ -46,10 +46,10 @@
       "val_hybrid_fpr": 0.029636452294522404
     },
     "random_forest": {
-      "val_pr_auc": 0.7061775546317673,
-      "val_hybrid_fbeta": 0.6670699516058073,
-      "val_hybrid_recall": 0.7131099353321576,
-      "val_hybrid_fpr": 0.029121742428346968
+      "val_pr_auc": 0.6987346470473623,
+      "val_hybrid_fbeta": 0.6644736842105263,
+      "val_hybrid_recall": 0.7125220458553791,
+      "val_hybrid_fpr": 0.029907352224088423
     },
     "isolation_forest": {
       "val_pr_auc": 0.2953436902094555,
@@ -71,5 +71,5 @@
     "max_offline_hours": 12.0,
     "balance_tol": 0.01
   },
-  "sklearn_version": "1.9.1"
+  "sklearn_version": "1.8.0"
 }

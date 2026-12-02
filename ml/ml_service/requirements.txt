@@ -1,6 +1,7 @@
 numpy>=1.26
 pandas>=2.1
-scikit-learn>=1.4
+# Deploy bundles are joblib-pickled and validated against their training version.
+scikit-learn==1.8.0
 scipy>=1.11
 joblib>=1.3
 pyyaml>=6.0

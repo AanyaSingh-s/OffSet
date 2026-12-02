@@ -9,14 +9,15 @@ Offline payment -> deterministic checks (Java) -> risk assessment (this service)
 
 ## Setup
 
-```bash
-cd ml_service
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+```powershell
+cd ml\ml_service
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 pip install -e .
 ```
 
-Python 3.10+. Tested on 3.12 with scikit-learn 1.8, pandas 3.0, numpy 2.4.
+Python 3.10+. The checked-in inference bundles use scikit-learn 1.8.0; keep that version when loading them.
 
 ## Run order
 
@@ -25,7 +26,7 @@ Python 3.10+. Tested on 3.12 with scikit-learn 1.8, pandas 3.0, numpy 2.4.
 | 1 | `python scripts/01_generate_data.py` | `data/raw.csv.gz`, `data/users.csv` |
 | 2 | `python scripts/02_build_features.py` | `data/features.csv.gz` (features, rule flags, user-level split) |
 | 3 | `python scripts/03_validate_data.py` | `reports/dataset_report.md`; exits non-zero if a check fails |
-| 4 | `python scripts/04_train.py` | `models/` (deploy bundles, thresholds) |
+| 4 | `python scripts/04_train.py --rf-trees 60 --skip-all-models` | `models/` (compact deploy bundles, thresholds) |
 | 5 | `python scripts/05_evaluate.py` | `reports/*.csv`, `evaluation_summary.json` |
 | 6 | `python scripts/06_make_figures.py` | `figures/*.pdf` and `*.png` |
 | 7 | `python scripts/07_results_tables.py` | `reports/results.md` |
@@ -48,7 +49,7 @@ determinism, threshold selection against brute force, and the API (including onl
 
 ## Serving
 
-```bash
+```powershell
 uvicorn --factory offset_ml.service.app:create_app --port 8000
 ```
 
@@ -70,22 +71,16 @@ Models are loaded once and never retrained at inference.
 
 `action` is REJECT if a deterministic rule fired, FLAG if the level is MEDIUM or HIGH (configurable), otherwise ACCEPT.
 
-## Java integration
+## Spring Boot integration
 
-Changes under `Offline_UPI-main/src/main/java/com/demo/upimesh/`:
+The local Spring profile enables scoring with `offset.ml.enabled=true` and
+`offset.ml.base-url=http://localhost:8000`. Both encrypted bridge ingestion and authenticated offline transaction
+sync call `POST /v1/assess`. ACCEPT continues through settlement; FLAG and REJECT are stored as non-settled
+transaction records with the score and decision. Timeouts, a stopped ML process, or an invalid ML response fail open
+after backend validation. `GET /api/health` reports whether the backend can reach a loaded model.
 
-- `model/PaymentInstruction`: optional `deviceId, localSeq, localPreBalance, snapshotVersion, lastSyncAt`.
-- `service/DemoService`: simulated phones fill those fields and keep a local balance and counter.
-- `service/MlRiskClient` (new): HTTP client, fail-open, timeout 800 ms.
-- `service/BridgeIngestionService`: calls the risk service after the existing checks. REJECT is recorded as `REJECTED`,
-  FLAG as the new `FLAGGED` status (no funds move), ACCEPT continues to settlement.
-- `model/Transaction`: new `FLAGGED` status and `riskScore`, `riskLevel`, `decisionNote` columns.
-
-Enable it in `application.properties`: `upi.ml.enabled=true`, `upi.ml.base-url=http://localhost:8000`.
-It is disabled by default, so the existing demo behaves as before.
-
-**These Java changes were not compiled or run** (no JDK in the environment where they were written). Run `mvn -q compile`
-and a manual `/api/demo/send` + `/api/mesh/flush` check before relying on them.
+The compact `deploy_native.joblib` and `deploy_extended.joblib` bundles are included for local startup. Regenerate them
+with the commands above when changing features, policy, training data, or scikit-learn version.
 
 ## Layout
 
