@@ -7,7 +7,7 @@ import { ParsedQrData } from '../services/qrParser';
 import { getWallet, saveWallet, LocalWallet, OffSetTransaction } from '../services/indexedDb';
 import { OfflinePaymentService, PaymentExecutionResult } from '../services/offlinePaymentService';
 import { WalletService } from '../services/api';
-import { CheckCircle2, AlertCircle, Loader2, ArrowLeft, Clock } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Loader2, ArrowLeft, Clock, Wifi, WifiOff } from 'lucide-react';
 
 type FlowStep = 'recipient' | 'details' | 'review' | 'receipt';
 
@@ -179,7 +179,7 @@ export const Scan: React.FC = () => {
           </div>
 
           <span className={`status-label ${isOnline ? 'status-success' : 'status-warning'}`}>
-            <span className="status-dot" style={{ backgroundColor: isOnline ? 'var(--success)' : 'var(--warning)' }} />
+            {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
             <span>{isOnline ? 'Online' : 'Offline'}</span>
           </span>
         </div>
@@ -191,7 +191,7 @@ export const Scan: React.FC = () => {
               key={idx}
               style={{
                 height: '3px',
-                borderRadius: '2px',
+                borderRadius: '0px',
                 backgroundColor: idx <= stepIndex ? 'var(--primary)' : 'var(--border)'
               }}
             />
@@ -236,7 +236,7 @@ export const Scan: React.FC = () => {
             <div style={{
               width: '38px',
               height: '38px',
-              borderRadius: '50%',
+              borderRadius: '0px',
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border)',
               display: 'flex',
@@ -337,7 +337,7 @@ export const Scan: React.FC = () => {
 
             <div style={{
               border: '1px solid var(--border)',
-              borderRadius: '8px',
+              borderRadius: '0px',
               backgroundColor: 'var(--bg-card)',
               overflow: 'hidden'
             }}>
@@ -354,7 +354,7 @@ export const Scan: React.FC = () => {
                 <span style={{
                   width: '16px',
                   height: '16px',
-                  borderRadius: '50%',
+                  borderRadius: '0px',
                   border: !isOnline ? '5px solid var(--primary)' : '1.5px solid var(--border-strong)',
                   marginTop: '2px',
                   flexShrink: 0,
@@ -382,7 +382,7 @@ export const Scan: React.FC = () => {
                 <span style={{
                   width: '16px',
                   height: '16px',
-                  borderRadius: '50%',
+                  borderRadius: '0px',
                   border: isOnline ? '5px solid var(--primary)' : '1.5px solid var(--border-strong)',
                   marginTop: '2px',
                   flexShrink: 0,

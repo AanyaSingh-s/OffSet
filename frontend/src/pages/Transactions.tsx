@@ -250,10 +250,13 @@ export const Transactions: React.FC = () => {
       <div className="card-compact" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span className={`status-label ${syncState.isSyncing ? 'status-neutral' : pendingCount > 0 ? 'status-warning' : 'status-success'}`}>
-            <span
-              className="status-dot"
-              style={{ backgroundColor: syncState.isSyncing ? 'var(--primary)' : pendingCount > 0 ? 'var(--warning)' : 'var(--success)' }}
-            />
+            {syncState.isSyncing ? (
+              <RefreshCw size={12} className="spinner" />
+            ) : pendingCount > 0 ? (
+              <Clock size={12} />
+            ) : (
+              <CheckCircle2 size={12} />
+            )}
             <span>
               {syncState.isSyncing
                 ? 'Syncing...'

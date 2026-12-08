@@ -43,8 +43,8 @@ public class SyncController {
     private final MlRiskClient mlRiskClient;
 
     public SyncController(AccountRepository accountRepo, TransactionRepository txRepo,
-                          IdempotencyService idempotency, UserRepository userRepo,
-                          OfflineWalletRepository walletRepo, MlRiskClient mlRiskClient) {
+            IdempotencyService idempotency, UserRepository userRepo,
+            OfflineWalletRepository walletRepo, MlRiskClient mlRiskClient) {
         this.accountRepo = accountRepo;
         this.txRepo = txRepo;
         this.idempotency = idempotency;
@@ -63,22 +63,26 @@ public class SyncController {
     }
 
     public record SyncTransactionResponse(String status, String transactionId,
-                                          String message, Long ledgerTransactionId) {}
+            String message, Long ledgerTransactionId) {
+    }
 
     @PostMapping("/transaction")
     @Transactional
     public ResponseEntity<SyncTransactionResponse> syncTransaction(
             @RequestBody SyncTransactionRequest req, Principal principal) {
-        if (principal == null) return response(HttpStatus.UNAUTHORIZED, "FAILED", req, "Authentication required", null);
+        if (principal == null)
+            return response(HttpStatus.UNAUTHORIZED, "FAILED", req, "Authentication required", null);
         if (req == null || blank(req.transactionId) || blank(req.sender) || blank(req.receiver) ||
                 req.amount == null || req.amount.signum() <= 0 || blank(req.nonce)) {
             return response(HttpStatus.BAD_REQUEST, "FAILED", req, "Transaction fields are missing or invalid", null);
         }
 
         Optional<User> authenticated = userRepo.findByUsername(principal.getName());
-        if (authenticated.isEmpty()) return response(HttpStatus.UNAUTHORIZED, "FAILED", req, "User account not found", null);
+        if (authenticated.isEmpty())
+            return response(HttpStatus.UNAUTHORIZED, "FAILED", req, "User account not found", null);
         User senderUser = authenticated.get();
-        if (!senderUser.getVpa().equalsIgnoreCase(req.sender.trim()) && !senderUser.getUsername().equalsIgnoreCase(req.sender.trim())) {
+        if (!senderUser.getVpa().equalsIgnoreCase(req.sender.trim())
+                && !senderUser.getUsername().equalsIgnoreCase(req.sender.trim())) {
             return response(HttpStatus.FORBIDDEN, "FAILED", req, "Sender does not match the authenticated user", null);
         }
 
@@ -101,17 +105,15 @@ public class SyncController {
 
         boolean recorded = false;
         try {
-            Account sender = accountRepo.findById(senderUser.getVpa()).orElseGet(() ->
-                    accountRepo.save(new Account(senderUser.getVpa(), senderUser.getFullName(), BigDecimal.ZERO.setScale(2)))
-            );
+            Account sender = accountRepo.findById(senderUser.getVpa()).orElseGet(() -> accountRepo
+                    .save(new Account(senderUser.getVpa(), senderUser.getFullName(), BigDecimal.ZERO.setScale(2))));
             Account receiver = accountRepo.findById(receiverVpa).orElseGet(() -> {
                 String name = (receiverUser != null) ? receiverUser.getFullName() : receiverVpa;
                 return accountRepo.save(new Account(receiverVpa, name, BigDecimal.ZERO.setScale(2)));
             });
-            OfflineWallet senderWallet = walletRepo.findByOwner(senderUser.getUsername()).orElseGet(() ->
-                    walletRepo.save(new OfflineWallet(senderUser.getUsername(), BigDecimal.ZERO.setScale(2),
-                            new BigDecimal("2000.00"), new BigDecimal("10000.00")))
-            );
+            OfflineWallet senderWallet = walletRepo.findByOwner(senderUser.getUsername()).orElseGet(
+                    () -> walletRepo.save(new OfflineWallet(senderUser.getUsername(), BigDecimal.ZERO.setScale(2),
+                            new BigDecimal("2000.00"), new BigDecimal("10000.00"))));
             if (sender.getVpa().equalsIgnoreCase(receiver.getVpa())) {
                 return response(HttpStatus.OK, "FAILED", req, "Cannot transfer to the same account", null);
             }
@@ -121,7 +123,8 @@ public class SyncController {
                     senderWallet.getDailyUsed().add(req.amount).compareTo(senderWallet.getDailyLimit()) > 0 ||
                     senderWallet.getBalance().compareTo(req.amount) < 0 ||
                     sender.getBalance().compareTo(req.amount) < 0) {
-                return response(HttpStatus.OK, "FAILED", req, "Insufficient balance or offline spending limit exceeded", null);
+                return response(HttpStatus.OK, "FAILED", req, "Insufficient balance or offline spending limit exceeded",
+                        null);
             }
 
             MlRiskClient.Assessment assessment = mlRiskClient.assess(sender.getVpa(), receiver.getVpa(),
@@ -131,7 +134,8 @@ public class SyncController {
             if ("REJECT".equalsIgnoreCase(assessment.action()) || "FLAG".equalsIgnoreCase(assessment.action())) {
                 Transaction riskRecord = saveTransaction(req, sender.getVpa(), receiver.getVpa(), packetHash,
                         signedAt, assessment, "REJECT".equalsIgnoreCase(assessment.action())
-                                ? Transaction.Status.REJECTED : Transaction.Status.FLAGGED);
+                                ? Transaction.Status.REJECTED
+                                : Transaction.Status.FLAGGED);
                 recorded = true;
                 return response(HttpStatus.OK, "FRAUD_FLAGGED", req,
                         "Transaction held by risk assessment (" + assessment.level() + ")", riskRecord.getId());
@@ -145,10 +149,9 @@ public class SyncController {
             senderWallet.setUpdatedAt(Instant.now());
 
             if (receiverUser != null) {
-                OfflineWallet receiverWallet = walletRepo.findByOwner(receiverUser.getUsername()).orElseGet(() ->
-                        walletRepo.save(new OfflineWallet(receiverUser.getUsername(), BigDecimal.ZERO.setScale(2),
-                                new BigDecimal("2000.00"), new BigDecimal("10000.00")))
-                );
+                OfflineWallet receiverWallet = walletRepo.findByOwner(receiverUser.getUsername()).orElseGet(
+                        () -> walletRepo.save(new OfflineWallet(receiverUser.getUsername(), BigDecimal.ZERO.setScale(2),
+                                new BigDecimal("2000.00"), new BigDecimal("10000.00"))));
                 receiverWallet.setBalance(receiverWallet.getBalance().add(req.amount));
                 receiverWallet.setWalletVersion(receiverWallet.getWalletVersion() + 1);
                 receiverWallet.setUpdatedAt(Instant.now());
@@ -161,13 +164,15 @@ public class SyncController {
             Transaction saved = saveTransaction(req, sender.getVpa(), receiver.getVpa(), packetHash,
                     signedAt, assessment, Transaction.Status.SETTLED);
             recorded = true;
-            log.info("Settled offline transaction {} for {} to {}", req.transactionId, sender.getVpa(), receiver.getVpa());
+            log.info("Settled offline transaction {} for {} to {}", req.transactionId, sender.getVpa(),
+                    receiver.getVpa());
             return response(HttpStatus.OK, "SUCCESS", req, "Transaction settled successfully", saved.getId());
         } catch (RuntimeException ex) {
             log.error("Offline transaction sync failed for {}", req.transactionId, ex);
             throw ex;
         } finally {
-            if (!recorded) idempotency.release(packetHash);
+            if (!recorded)
+                idempotency.release(packetHash);
         }
     }
 
@@ -175,7 +180,8 @@ public class SyncController {
     @Transactional
     public ResponseEntity<List<SyncTransactionResponse>> syncBatch(
             @RequestBody List<SyncTransactionRequest> batch, Principal principal) {
-        if (batch == null) return ResponseEntity.badRequest().body(List.of());
+        if (batch == null)
+            return ResponseEntity.badRequest().body(List.of());
         List<SyncTransactionResponse> results = new ArrayList<>();
         for (SyncTransactionRequest req : batch) {
             results.add(syncTransaction(req, principal).getBody());
@@ -186,9 +192,11 @@ public class SyncController {
     @GetMapping("/pull")
     @Transactional(readOnly = true)
     public ResponseEntity<?> pullTransactions(@RequestParam(required = false) String vpa, Principal principal) {
-        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (principal == null)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         User user = userRepo.findByUsername(principal.getName()).orElse(null);
-        if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (user == null)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         if (!blank(vpa) && !vpa.equalsIgnoreCase(user.getVpa()) && !vpa.equalsIgnoreCase(user.getUsername())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Cannot read another user's transactions");
         }
@@ -212,13 +220,14 @@ public class SyncController {
             BigDecimal senderAccountBalance,
             BigDecimal receiverAccountBalance,
             BigDecimal senderWalletBalance,
-            BigDecimal receiverWalletBalance
-    ) {}
+            BigDecimal receiverWalletBalance) {
+    }
 
     @PostMapping("/manual-request")
     @Transactional
     public ResponseEntity<?> manualTransfer(@RequestBody ManualTransferRequest req, Principal principal) {
-        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Authentication required");
+        if (principal == null)
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Authentication required");
         if (req == null || req.amount == null || req.amount.signum() <= 0) {
             return ResponseEntity.badRequest().body("Amount must be greater than zero");
         }
@@ -240,16 +249,16 @@ public class SyncController {
             return ResponseEntity.badRequest().body("Cannot transfer to the same account");
         }
 
-        Account senderAcc = accountRepo.findById(senderUser.getVpa()).orElseGet(() ->
-                accountRepo.save(new Account(senderUser.getVpa(), senderUser.getFullName(), new BigDecimal("1000.00"))));
-        Account receiverAcc = accountRepo.findById(receiverUser.getVpa()).orElseGet(() ->
-                accountRepo.save(new Account(receiverUser.getVpa(), receiverUser.getFullName(), BigDecimal.ZERO.setScale(2))));
+        Account senderAcc = accountRepo.findById(senderUser.getVpa()).orElseGet(() -> accountRepo
+                .save(new Account(senderUser.getVpa(), senderUser.getFullName(), new BigDecimal("1000.00"))));
+        Account receiverAcc = accountRepo.findById(receiverUser.getVpa()).orElseGet(() -> accountRepo
+                .save(new Account(receiverUser.getVpa(), receiverUser.getFullName(), BigDecimal.ZERO.setScale(2))));
 
-        OfflineWallet senderWallet = walletRepo.findByOwner(senderUser.getUsername()).orElseGet(() ->
-                walletRepo.save(new OfflineWallet(senderUser.getUsername(), new BigDecimal("1000.00"),
+        OfflineWallet senderWallet = walletRepo.findByOwner(senderUser.getUsername())
+                .orElseGet(() -> walletRepo.save(new OfflineWallet(senderUser.getUsername(), new BigDecimal("1000.00"),
                         new BigDecimal("2000.00"), new BigDecimal("10000.00"))));
-        OfflineWallet receiverWallet = walletRepo.findByOwner(receiverUser.getUsername()).orElseGet(() ->
-                walletRepo.save(new OfflineWallet(receiverUser.getUsername(), BigDecimal.ZERO.setScale(2),
+        OfflineWallet receiverWallet = walletRepo.findByOwner(receiverUser.getUsername()).orElseGet(
+                () -> walletRepo.save(new OfflineWallet(receiverUser.getUsername(), BigDecimal.ZERO.setScale(2),
                         new BigDecimal("2000.00"), new BigDecimal("10000.00"))));
 
         // Deduct sender balances
@@ -270,7 +279,8 @@ public class SyncController {
         walletRepo.save(senderWallet);
         walletRepo.save(receiverWallet);
 
-        String txId = "tx_man_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String txId = "tx_man_" + System.currentTimeMillis() + "_"
+                + java.util.UUID.randomUUID().toString().substring(0, 8);
         String packetHash = stableHash("manual-req:" + txId);
         String nonce = "nonce_man_" + java.util.UUID.randomUUID().toString().substring(0, 10);
 
@@ -295,7 +305,8 @@ public class SyncController {
 
         return ResponseEntity.ok(new ManualTransferResponse(
                 true,
-                "Transfer of ₹" + req.amount + " completed successfully from " + senderUser.getVpa() + " to " + receiverUser.getVpa(),
+                "Transfer of ₹" + req.amount + " completed successfully from " + senderUser.getVpa() + " to "
+                        + receiverUser.getVpa(),
                 txId,
                 senderUser.getVpa(),
                 receiverUser.getVpa(),
@@ -303,17 +314,19 @@ public class SyncController {
                 senderAcc.getBalance(),
                 receiverAcc.getBalance(),
                 senderWallet.getBalance(),
-                receiverWallet.getBalance()
-        ));
+                receiverWallet.getBalance()));
     }
 
     private User findUserByVpaOrUsername(String identifier) {
-        if (identifier == null || identifier.isBlank()) return null;
+        if (identifier == null || identifier.isBlank())
+            return null;
         String id = identifier.trim();
         Optional<User> byVpa = userRepo.findByVpa(id);
-        if (byVpa.isPresent()) return byVpa.get();
+        if (byVpa.isPresent())
+            return byVpa.get();
         Optional<User> byUser = userRepo.findByUsername(id);
-        if (byUser.isPresent()) return byUser.get();
+        if (byUser.isPresent())
+            return byUser.get();
         if (!id.contains("@")) {
             return userRepo.findByVpa(id + "@demo").orElse(null);
         }
@@ -321,8 +334,8 @@ public class SyncController {
     }
 
     private Transaction saveTransaction(SyncTransactionRequest req, String senderVpa, String receiverVpa,
-                                        String packetHash, Instant signedAt,
-                                        MlRiskClient.Assessment assessment, Transaction.Status status) {
+            String packetHash, Instant signedAt,
+            MlRiskClient.Assessment assessment, Transaction.Status status) {
         Transaction tx = new Transaction();
         tx.setPacketHash(packetHash);
         tx.setNonce(req.nonce.trim());
@@ -349,8 +362,8 @@ public class SyncController {
     }
 
     private static ResponseEntity<SyncTransactionResponse> response(HttpStatus httpStatus, String result,
-                                                                     SyncTransactionRequest req,
-                                                                     String message, Long id) {
+            SyncTransactionRequest req,
+            String message, Long id) {
         return ResponseEntity.status(httpStatus).body(new SyncTransactionResponse(result,
                 req == null ? null : req.transactionId, message, id));
     }

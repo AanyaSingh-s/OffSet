@@ -8,7 +8,9 @@ import {
   UploadCloud,
   CheckCircle2,
   Clock,
-  AlertTriangle
+  AlertTriangle,
+  Wifi,
+  WifiOff
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
@@ -240,7 +242,7 @@ export const Home: React.FC = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span className="text-secondary">Connectivity status</span>
             <span className={`status-label ${isOnline ? 'status-success' : 'status-warning'}`}>
-              <span className="status-dot" style={{ backgroundColor: isOnline ? 'var(--success)' : 'var(--warning)' }} />
+              {isOnline ? <Wifi size={12} /> : <WifiOff size={12} />}
               <span>{isOnline ? 'Online' : 'Offline'}</span>
             </span>
           </div>

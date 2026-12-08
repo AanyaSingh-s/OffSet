@@ -13,7 +13,7 @@ export const Profile: React.FC = () => {
 
   const handleLogout = () => {
     logout();
-    navigate('/login', { replace: true });
+    navigate('/', { replace: true });
   };
 
   return (
@@ -29,7 +29,7 @@ export const Profile: React.FC = () => {
           <div style={{
             width: '48px',
             height: '48px',
-            borderRadius: '6px',
+            borderRadius: '0px',
             backgroundColor: 'var(--primary)',
             color: 'var(--primary-fg)',
             display: 'flex',

@@ -11,7 +11,9 @@ import {
   Menu,
   X,
   Sun,
-  Moon
+  Moon,
+  Wifi,
+  WifiOff
 } from 'lucide-react';
 import { BottomNav } from './BottomNav';
 import { useNetwork } from '../context/NetworkContext';
@@ -77,7 +79,7 @@ export const MobileLayout: React.FC = () => {
               style={{
                 width: '32px',
                 height: '32px',
-                borderRadius: '6px',
+                borderRadius: '0px',
                 objectFit: 'cover',
                 border: '1px solid var(--border)',
                 display: 'block',
@@ -166,10 +168,7 @@ export const MobileLayout: React.FC = () => {
               style={{ cursor: 'pointer', height: '32px', padding: '0 10px' }}
               title={isSimulatedOffline ? 'Simulated offline active. Click to restore online.' : 'Online. Click to simulate offline mode.'}
             >
-              <span
-                className="status-dot"
-                style={{ backgroundColor: isOnline ? 'var(--success)' : 'var(--warning)' }}
-              />
+              {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
               <span>{isOnline ? 'Online' : 'Offline'}</span>
             </button>
 
@@ -195,7 +194,7 @@ export const MobileLayout: React.FC = () => {
                 textDecoration: 'none',
                 color: 'var(--text-primary)',
                 padding: '3px 8px 3px 3px',
-                borderRadius: '6px',
+                borderRadius: '0px',
                 border: '1px solid var(--border)',
                 backgroundColor: 'var(--bg-card)',
                 height: '32px'
@@ -205,7 +204,7 @@ export const MobileLayout: React.FC = () => {
               <span style={{
                 width: '24px',
                 height: '24px',
-                borderRadius: '4px',
+                borderRadius: '0px',
                 backgroundColor: 'var(--bg-surface)',
                 border: '1px solid var(--border)',
                 display: 'flex',

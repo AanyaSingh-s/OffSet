@@ -7,6 +7,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (username: string, password: string) => Promise<UserSession>;
+  register: (data: { username: string; password: string; fullName?: string; vpa?: string }) => Promise<UserSession>;
   logout: () => void;
 }
 
@@ -46,6 +47,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const register = async (data: {
+    username: string;
+    password: string;
+    fullName?: string;
+    vpa?: string;
+  }): Promise<UserSession> => {
+    setIsLoading(true);
+    try {
+      const session = await AuthService.register(data);
+      setUser(session);
+      setToken(session.token);
+      return session;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const logout = () => {
     AuthService.logout();
     setUser(null);
@@ -60,6 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user && !!token,
         isLoading,
         login,
+        register,
         logout,
       }}
     >

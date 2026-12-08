@@ -22,7 +22,8 @@ import {
   CreditCard,
   Lock,
   Receipt,
-  UploadCloud
+  UploadCloud,
+  Clock
 } from 'lucide-react';
 
 type WalletTab = 'wallet' | 'add-funds' | 'sync';
@@ -490,7 +491,7 @@ export const Wallet: React.FC = () => {
                 <div style={{
                   width: '100%',
                   height: '5px',
-                  borderRadius: '3px',
+                  borderRadius: '0px',
                   backgroundColor: 'var(--bg-surface)',
                   overflow: 'hidden'
                 }}>
@@ -529,10 +530,7 @@ export const Wallet: React.FC = () => {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 className="section-title">Synchronization</h3>
                 <span className={`status-label ${pendingTxs.length > 0 ? 'status-warning' : 'status-success'}`}>
-                  <span
-                    className="status-dot"
-                    style={{ backgroundColor: pendingTxs.length > 0 ? 'var(--warning)' : 'var(--success)' }}
-                  />
+                  {pendingTxs.length > 0 ? <Clock size={12} /> : <CheckCircle2 size={12} />}
                   <span>{syncState.isSyncing ? 'Syncing' : pendingTxs.length > 0 ? `${pendingTxs.length} pending` : 'Up to date'}</span>
                 </span>
               </div>
@@ -599,7 +597,7 @@ export const Wallet: React.FC = () => {
             <div style={{
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border)',
-              borderRadius: '6px',
+              borderRadius: '0px',
               padding: '12px',
               fontSize: '12px',
               display: 'flex',
@@ -727,7 +725,7 @@ export const Wallet: React.FC = () => {
                       key={step.key}
                       style={{
                         padding: '8px 4px',
-                        borderRadius: '6px',
+                        borderRadius: '0px',
                         border: `1px solid ${done ? 'var(--success)' : current ? 'var(--primary)' : 'var(--border)'}`,
                         backgroundColor: done ? 'var(--success-tint)' : current ? 'var(--primary-tint)' : 'var(--bg-surface)',
                         color: done ? 'var(--success)' : current ? 'var(--primary)' : 'var(--text-secondary)',
@@ -810,17 +808,17 @@ export const Wallet: React.FC = () => {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
-            <div style={{ padding: '12px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+            <div style={{ padding: '12px', borderRadius: '0px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
               <div className="text-secondary">Pending queue</div>
               <div className="tabular-nums" style={{ fontSize: '20px', fontWeight: 600, marginTop: '4px' }}>{pendingTxs.length}</div>
             </div>
-            <div style={{ padding: '12px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+            <div style={{ padding: '12px', borderRadius: '0px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
               <div className="text-secondary">Last synced</div>
               <div className="tabular-nums" style={{ fontSize: '13px', fontWeight: 600, marginTop: '6px' }}>
                 {formatSyncTimestamp(syncState.lastSyncedAt)}
               </div>
             </div>
-            <div style={{ padding: '12px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+            <div style={{ padding: '12px', borderRadius: '0px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
               <div className="text-secondary">Connectivity</div>
               <div style={{ fontSize: '13px', fontWeight: 600, marginTop: '6px', color: isOnline ? 'var(--success)' : 'var(--warning)' }}>
                 {isOnline ? 'Online (Ready)' : 'Offline (Queued)'}
@@ -872,7 +870,7 @@ export const Wallet: React.FC = () => {
             maxWidth: '380px',
             backgroundColor: 'var(--bg-card)',
             border: '1px solid var(--border-strong)',
-            borderRadius: '8px',
+            borderRadius: '0px',
             overflow: 'hidden'
           }}>
             <div style={{

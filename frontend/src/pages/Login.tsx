@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { AlertCircle, Loader2, ArrowRight, Shield, Sun, Moon } from 'lucide-react';
+import { AlertCircle, Loader2, ArrowRight, ArrowLeft, Shield, Sun, Moon } from 'lucide-react';
 
 export const Login: React.FC = () => {
   const [username, setUsername] = useState('');
@@ -54,7 +54,20 @@ export const Login: React.FC = () => {
       padding: '24px',
       position: 'relative'
     }}>
-      <div style={{ position: 'absolute', top: '20px', right: '20px' }}>
+      <div style={{
+        position: 'absolute',
+        top: '20px',
+        left: '20px',
+        right: '20px',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center'
+      }}>
+        <Link to="/welcome" className="btn btn-secondary btn-sm">
+          <ArrowLeft size={14} />
+          <span>Home</span>
+        </Link>
+
         <button
           type="button"
           onClick={toggleTheme}
@@ -66,7 +79,7 @@ export const Login: React.FC = () => {
         </button>
       </div>
 
-      <div style={{ width: '100%', maxWidth: '400px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div className="reveal-up" style={{ width: '100%', maxWidth: '400px', display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '36px' }}>
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <img
@@ -75,7 +88,7 @@ export const Login: React.FC = () => {
             style={{
               width: '44px',
               height: '44px',
-              borderRadius: '8px',
+              borderRadius: '0px',
               objectFit: 'cover',
               border: '1px solid var(--border)',
               display: 'block',
@@ -171,6 +184,21 @@ export const Login: React.FC = () => {
                 Bob (bob@demo)
               </button>
             </div>
+          </div>
+
+          <div style={{
+            marginTop: '16px',
+            paddingTop: '14px',
+            borderTop: '1px solid var(--border)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            fontSize: '13px'
+          }}>
+            <span className="text-secondary">New to OffSet?</span>
+            <Link to="/signup" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}>
+              Create account
+            </Link>
           </div>
         </div>
 

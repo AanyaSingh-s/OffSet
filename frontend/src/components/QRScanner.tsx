@@ -169,7 +169,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
         <div style={{
           position: 'relative',
           width: '100%',
-          borderRadius: '8px',
+          borderRadius: '0px',
           overflow: 'hidden',
           backgroundColor: '#111418',
           border: '1px solid var(--border)',
@@ -274,7 +274,7 @@ export const QRScanner: React.FC<QRScannerProps> = ({ onScanSuccess }) => {
       {activeTab === 'upload' && (
         <div style={{
           border: '1px dashed var(--border-strong)',
-          borderRadius: '8px',
+          borderRadius: '0px',
           padding: '24px',
           textAlign: 'center',
           backgroundColor: 'var(--bg-surface)'

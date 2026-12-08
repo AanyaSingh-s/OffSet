@@ -142,7 +142,7 @@ export const Security: React.FC = () => {
             <div className="text-secondary" style={{ marginBottom: '6px' }}>Public key fingerprint (Base64)</div>
             <div style={{
               padding: '10px 12px',
-              borderRadius: '6px',
+              borderRadius: '0px',
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border)',
               fontFamily: 'monospace',

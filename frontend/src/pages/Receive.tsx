@@ -110,7 +110,7 @@ export const Receive: React.FC = () => {
 
           <div style={{
             padding: '14px',
-            borderRadius: '6px',
+            borderRadius: '0px',
             backgroundColor: 'var(--bg-surface)',
             border: '1px solid var(--border)',
             display: 'flex',
@@ -183,7 +183,7 @@ export const Receive: React.FC = () => {
             </div>
             <div style={{
               padding: '10px 12px',
-              borderRadius: '6px',
+              borderRadius: '0px',
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border)',
               fontFamily: 'monospace',
@@ -208,7 +208,7 @@ export const Receive: React.FC = () => {
             </div>
             <div style={{
               padding: '10px 12px',
-              borderRadius: '6px',
+              borderRadius: '0px',
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border)',
               fontFamily: 'monospace',
