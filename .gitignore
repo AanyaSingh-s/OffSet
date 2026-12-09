@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+frontend/node_modules/
+frontend/dist/
+target/
+
+# Vercel
+.vercel/
+
+# Android / Gradle caches
+.gradle/
+frontend/android/.gradle/
+frontend/android/app/build/
+frontend/android/build/
+
+# Local databases & env
+offset-local*
+.env
+.env.local
+.env.*.local
+
+# OS & logs
+.DS_Store
+*.log
+npm-debug.log*

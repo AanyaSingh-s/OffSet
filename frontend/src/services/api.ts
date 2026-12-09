@@ -63,6 +63,16 @@ export const setOnUnauthorizedListener = (cb: UnauthorizedCallback) => {
   onUnauthorizedCb = cb;
 };
 
+export function resolveApiUrl(endpoint: string): string {
+  if (/^https?:\/\//i.test(endpoint)) {
+    return endpoint;
+  }
+  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const base =
+    (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL) || '';
+  return base ? `${String(base).replace(/\/+$/, '')}${path}` : path;
+}
+
 // Base HTTP Request Wrapper
 export async function apiRequest<T = any>(
   endpoint: string,
@@ -78,8 +88,7 @@ export async function apiRequest<T = any>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  // Ensure leading slash
-  const url = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = resolveApiUrl(endpoint);
 
   let response: Response;
   try {

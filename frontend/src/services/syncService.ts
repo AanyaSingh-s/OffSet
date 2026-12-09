@@ -19,7 +19,7 @@ import {
   creditWalletBalance,
   OffSetTransaction,
 } from './indexedDb';
-import { getStoredToken, getStoredUser } from './api';
+import { getStoredToken, getStoredUser, resolveApiUrl } from './api';
 
 export interface SyncState {
   isSyncing: boolean;
@@ -164,7 +164,7 @@ class SyncServiceManager {
 
         try {
           // 4. Send transaction to Spring Boot
-          const response = await fetchImpl(syncEndpoint, {
+          const response = await fetchImpl(resolveApiUrl(syncEndpoint), {
             method: 'POST',
             headers: authenticatedHeaders(),
             body: JSON.stringify({
@@ -262,7 +262,7 @@ class SyncServiceManager {
         target = stored?.vpa || stored?.username;
       }
       const url = target ? `${pullEndpoint}?vpa=${encodeURIComponent(target)}` : pullEndpoint;
-      const res = await fetchImpl(url, { headers: authenticatedHeaders() });
+      const res = await fetchImpl(resolveApiUrl(url), { headers: authenticatedHeaders() });
       if (!res.ok) return 0;
       const data = await res.json();
       const remoteTxs: any[] = Array.isArray(data) ? data : [];
